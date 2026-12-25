@@ -1,0 +1,38 @@
+.vRow,.vMode,.visionSettings,.vFields,.vAuto{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0}
+.vRow,.vMode{margin-top:12px}
+.vMode{justify-content:space-between}
+.vMode strong,.vStatus,#vModeHelp,.vBody p,.vSuggestion p{font-size:12px;line-height:1.55}
+#vModeHelp,.vStatus,.vBody p,.vSuggestion p{color:var(--dim);margin:5px 0 0;overflow-wrap:anywhere}
+.vStatus{margin:0;flex:1 1 100px}
+.vRow button,.visionSettings,.vMode strong{font-size:12px;font-weight:500}
+.vRow .vAnalyze,.visionSettings{border-radius:9px;min-height:32px;padding:6px 10px;background:var(--field);color:var(--white);border:1px solid var(--line)}
+.visionSettings i{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.visionSettings.isOn i{background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.visionSettings small{color:var(--accent);font-size:11px}
+.visionSettings:hover,.vRow .vAnalyze:hover:enabled{border-color:var(--accent)}
+#visionModal{width:min(490px,94vw);max-height:90dvh;overflow:auto}
+.vBody{padding:18px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.vBody label{font-size:13px;display:grid;gap:6px}
+.vBody label.vAuto{display:flex;flex-direction:row;align-items:center;flex-wrap:nowrap;gap:9px}
+.vBody label.vAuto input{width:17px;height:17px;accent-color:var(--accent-fill);flex:none}
+.vBody #vKeyHint{margin-top:-10px}
+.vBody p.vPrivacy{color:var(--white);background:var(--field);border-radius:10px;padding:12px}
+.vBody .actions{flex-wrap:wrap}
+.vBody #vError,.vRow .vError{color:#ffb699}
+.vBody summary,#visionEditor summary{font-size:13px;color:var(--accent);cursor:pointer;line-height:1.8}
+.vBody code{display:block;background:var(--field);padding:12px;margin-top:10px;font-size:12px}
+#vSource textarea,#visionEditor textarea{min-width:0;width:100%;font-size:13px;line-height:1.5}
+#visionEditor{margin-top:12px}
+#visionEditor textarea{margin:12px 0;padding:10px;min-height:82px;height:auto}
+.vFields{margin:10px 0}
+.vFields select{width:100%;min-width:0;flex:1 1 120px;font-size:12px}
+.vSuggestion>div{padding:10px;background:var(--field);border-radius:9px;margin-top:10px}
+.vSuggestion p{margin:0 0 6px}
+#vGallery .vRow{margin:0}
+#vModes button{min-height:30px}
+@media(max-width:600px){
+  #visionModal input,#visionModal select,#visionEditor :is(textarea,select),#characterLab #vSource textarea{font-size:16px}
+  #vModes{width:100%}
+  #vModes button{flex:1;min-height:36px}
+  .vRow button{min-height:40px}
+}

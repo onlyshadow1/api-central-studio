@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>API Central Studio · Character Lab</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="/mark.svg"><script defer src="/icons.js"></script><script defer src="/models.js"></script><script defer src="/mentions.js"></script><script defer src="/draft-store.js"></script><script defer src="/reference-order.js"></script><script defer src="/reference-labels.js"></script><script defer src="/reference-paste.js"></script><script defer src="/model-preferences.js"></script><script defer src="/history-store.js"></script><script defer src="/draft.js"></script><script defer src="/sogni.js"></script><script defer src="/catalog.js"></script><script defer src="/sunburst.js"></script><script defer src="/camera-flow.js"></script><link rel="stylesheet" href="/provider-setup.css"><script defer src="/provider-setup.js"></script><script defer src="/studio.js"></script><link rel="stylesheet" href="/character-lab.css">
+<link rel="stylesheet" href="/language.css">
+<link rel="stylesheet" href="/studio-theme.css">
+<meta name="theme-color" content="#09090d">
+<meta name="apple-mobile-web-app-title" content="API Central Studio">
+<script defer src="/language.js"></script>
+<script defer src="/i18n-character.js"></script>
+<script defer src="/i18n-playground.js"></script>
+<script defer src="/i18n-results.js"></script>
+<script defer src="/i18n-extra.js"></script>
+<script defer src="/i18n-vision-errors.js"></script>
+<script defer src="/phone.js"></script>
+<script defer src="/character-prompt.js"></script>
+<script defer src="/character-models.js"></script>
+<script defer src="/character-queue.js"></script>
+<script defer src="/character-library.js"></script>
+<link rel="stylesheet" href="/vision.css">
+<script defer src="/vision.js"></script>
+<script defer src="/character-lab.js"></script>
+</head>
+<body class="labActive">
+<svg class="studio-symbols" width="0" height="0" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="art-outfit" viewBox="0 0 60 48">
+    <g stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(-7 29 26)">
+      <path d="M25 7a4 4 0 1 1 6 3l-2 1.5V16m-16 4 16-6 16 6" fill="none" stroke="#c3b1fc"/>
+      <path d="M21 14 12 17 5 27l9 6 4-5v15h22V28l4 5 9-6-7-10-9-3c-2 7-14 7-16 0Z" fill="#6046a5" stroke="#bda6ff"/>
+      <path d="M18 16c3 11 19 11 22 0M19 39h19M9 24l7 5m33-5-7 5" fill="none" stroke="#a586fd"/>
+    </g>
+    <circle cx="48" cy="12" r="9" fill="#d6cbff" stroke="#17171e" stroke-width="2"/>
+    <path d="M45 12h6m-3-3v6" fill="none" stroke="#35245c" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="art-scene" viewBox="0 0 60 48">
+    <rect x="6" y="8" width="38" height="29" rx="5" transform="rotate(-11 25 22)" fill="#473775" stroke="#9982d8" stroke-width="1.4"/>
+    <g transform="rotate(6 32 26)" stroke-width="1.4">
+      <rect x="13" y="12" width="38" height="30" rx="5" fill="#2f244c" stroke="#bda6ff"/>
+      <circle cx="23" cy="22" r="3.2" fill="#d3c1ff"/>
+      <path d="m14 35 8-6q2-1 4 0l4 3 7-8q2-2 4 0l9 8v5q0 4-4 4H18q-4 0-4-4Z" fill="#7453c7"/>
+      <path d="m14 35 8-6q2-1 4 0l4 3 7-8q2-2 4 0l9 8" stroke="#bfaaff" fill="none"/>
+    </g>
+    <circle cx="48" cy="12" r="9" fill="#d6cbff" stroke="#17171e" stroke-width="2"/>
+    <path d="M45 12h6m-3-3v6" fill="none" stroke="#35245c" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+</svg>
+<header><div class="brand" translate="no"><img src="/mark.svg" alt="" width="32" height="32"><span>API Central <b>Studio</b></span></div><span class="divider"></span><div class="labTabs"><button id="labTab" aria-pressed="true"><i data-i="flask-conical"></i>Character Lab</button><button id="studioTab" aria-pressed="false"><i data-i="panels-top-left"></i>Playground</button></div><button id="nextLab" class="secondary" hidden></button><div class="grow"></div><button id="provider" disabled aria-haspopup="dialog" title="Switch API provider"><span>Provider</span><b id="providerName">GenGen</b><i data-i="chevron-down"></i></button><button id="balance" title="Refresh available credits"><i data-i="wallet"></i><span class="meter"><span class="money"><b id="amount">—</b><span id="total"></span></span><span class="track"><span id="fill"></span></span></span></button><button class="key" id="account"><i data-i="key-round"></i><span id="keyLabel">Add API key</span></button><span id="labLocal"><i data-i="hard-drive"></i><span>Loading library…</span></span></header>
+<div id="characterLab" role="main" aria-label="Character Lab"></div><dialog id="labModal"></dialog>
+<main>
+<form inert autocomplete="off" id="editor" class="panel">
+<div class="bar"><button type="button" id="draftPicker" aria-label="My drafts" aria-haspopup="dialog"><i data-i="folder-open"></i><span id="draftName">Drafts</span><i data-i="chevron-down"></i></button><button type="button" id="newDraft" aria-label="New draft" title="New draft"><i data-i="plus"></i><span>New draft</span></button><div class="grow"></div><button type="button" id="draftStatus" disabled>Restoring…</button><button type="button" id="reset"><i data-i="rotate-ccw"></i>Reset</button></div>
+<div class="section modelGrid"><div id="catalogBar" hidden><button type="button" id="browseModels">Browse models</button><button type="button" id="checkModels" title="Check for new models" aria-label="Check for new models"><span id="catalogState" role="status">Checking models…</span><i data-i="rotate-ccw"></i></button></div><label>Generation model<select id="model" aria-label="Generation model" aria-describedby="modelRank"></select><small id="modelRank"></small><small id="selectedNew" hidden><b class="newBadge">NEW</b> <span id="newReason"></span></small></label><label>Creation mode<select id="mode"></select></label></div>
+<div id="sogniAccess" hidden><div class="line"><strong id="sogniNetwork">Images only</strong><button type="button" id="sogniRefresh">Connect key</button></div><p id="sogniStatus" role="status"></p><div><a href="https://app.sogni.ai/account" target="_blank" rel="noreferrer">Content filter ↗</a><a href="https://dashboard.sogni.ai/api-keys" target="_blank" rel="noreferrer">API key access ↗</a><a id="sogniAgreement" href="https://app.sogni.ai/account/model-consents/seedream-5-5-uncensored" target="_blank" rel="noreferrer">Model agreement ↗</a></div></div>
+<div id="openaiAccess" hidden>
+  <div class="line"><strong id="openaiStatus">OpenAI · Direct API</strong><button id="openaiKey" type="button">Connect key</button></div>
+  <p>Use the organization linked to ChatGPT Pro. Purchased credits can be used when free credits expire or run out.</p>
+  <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noreferrer">Credit grants ↗</a>
+  <a href="https://platform.openai.com/usage" target="_blank" rel="noreferrer">Usage ↗</a>
+</div>
+<p id="keptMedia" hidden></p><div class="section" id="refBlock">
+<div class="line"><h2>References</h2><div class="grow"></div>
+<button type="button" id="pasteRef" hidden title="Paste images or a direct HTTPS image link" aria-keyshortcuts="Control+v Meta+v"><i data-i="image-plus"></i>Paste <kbd>Ctrl+V</kbd></button>
+<button type="button" id="urlBtn"><i data-i="link-2"></i>Add URL</button></div>
+<p id="sogniHint" hidden></p><div id="hostedRefs" hidden></div><div id="thumbs"></div><div id="repairTags" hidden></div>
+<div id="dragRule" hidden><label class="switch"><input type="checkbox" id="followFiles" checked>Tags follow files</label><small id="dragHint"></small></div>
+<div id="drops"></div><input type="file" id="file" hidden multiple>
+</div>
+<div class="section" id="promptBlock"><div class="line"><h2>Prompt</h2><div class="grow"></div><button type="button" id="swapTags" hidden title="Exchange every mention in the prompt without moving the files"><i data-i="refresh-cw"></i><span>Swap image tags</span></button><button type="button" id="insert"><i data-i="at-sign"></i>Insert reference</button></div>
+<div class="prompt"><textarea spellcheck="true" id="prompt" aria-label="Prompt" placeholder="Describe the scene, camera movement, lighting and action…"></textarea><div class="line"><button type="button" title="Save prompt and settings" id="save"><i data-i="bookmark-plus"></i>Save preset</button><small id="counter"></small></div></div></div>
+<div class="section settings"><div class="line"><h2>Output settings</h2><div id="sound"></div></div>
+<div id="params"></div><small id="sogniPixels" hidden></small><div id="imageOptions" hidden></div>
+<div id="customSize" hidden>
+  <div id="pixelInputs"></div>
+  <small id="pixelHelp">Use multiples of 16 up to 3,840 px per side. Ratios from 1:3 to 3:1, with 655,360 to 8,294,400 pixels total.</small>
+  <div id="pixelError" role="status" hidden></div><button type="button" id="useSize" hidden></button>
+</div>
+<details id="advanced"><summary><i data-i="sliders-horizontal"></i>Advanced settings<i data-i="chevron-down"></i></summary><div id="extras"></div><p id="moderation"></p></details>
+<div id="moderationControl" hidden>
+  <label class="switch">Low moderation<input type="checkbox" role="switch" id="lowModeration" disabled aria-describedby="moderationHint"></label>
+  <small id="moderationHint">Provider rules still apply.</small>
+</div></div>
+<div id="serverIssue" role="status" hidden><strong>Reconnecting to API Central</strong><div>Keep this tab open. It will reconnect without resubmitting a generation. If the server stays offline, open the desktop shortcut.</div><button type="button" id="retryServer">Reconnect now</button></div>
+<p id="sogniIssue" role="status" hidden></p>
+<div class="foot"><button type="button" id="cost" title="View calculation"><span><span id="estimateLabel">Estimated cost</span> <i data-i="info"></i></span><b id="price">Calculating…</b><small id="priceSummary" hidden></small></button><button id="generate" class="primary" type="submit"><i data-i="sparkles"></i><span>Generate video</span></button></div>
+</form>
+<aside class="panel">
+<nav><button data-tab="preview" class="active"><i data-i="monitor-play"></i>Preview</button><button data-tab="history"><i data-i="history"></i>History</button><button data-tab="presets"><i data-i="bookmark"></i>Presets</button><div class="grow"></div><button id="expand" title="Expand preview" aria-label="Expand preview"><i data-i="maximize"></i></button></nav>
+<button id="cameraPending" type="button" hidden></button>
+<div id="preview"><div id="screen"></div><section id="cameraFlow" aria-live="polite" hidden></section><div id="caption"></div></div><div id="list" hidden></div>
+</aside>
+</main>
+<footer><span><em></em>Local workspace</span><a href="https://docs.gengen.farm/models/wan-3.0-prime-pro-spicy" id="docs" target="_blank" rel="noreferrer">Model docs <i data-i="arrow-up-right"></i></a></footer>
+<dialog id="dialog"><div class="bar"><h2 id="title"></h2><button id="close" aria-label="Close"><i data-i="x"></i></button></div><div id="dialogBody"></div></dialog>
+<dialog id="viewer" aria-label="Media preview">
+  <button id="dismissViewer" aria-label="Close preview" title="Close preview (Esc)" autofocus><i data-i="x"></i></button>
+  <div id="viewerMedia"></div>
+  <span id="viewerStatus" role="status"></span>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
+

@@ -1,0 +1,22 @@
+{
+  "dependencies": {
+    "@sogni-ai/sogni-client": "5.103.0",
+    "qrcode-generator": "2.0.4"
+  },
+  "name": "api-central-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local API Central Playground and Character Lab for Windows",
+  "scripts": {
+    "start": "node launch.cjs",
+    "stop": "node launch.cjs --stop",
+    "test": "node --test --test-concurrency=4 *.test.cjs test.cjs",
+    "portable": "node scripts/build-windows.cjs"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
+  },
+  "engines": {
+    "node": ">=22.16"
+  }
+}

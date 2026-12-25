@@ -1,0 +1,32 @@
+#dialog:has(#providerSetup){width:min(530px,94vw)}
+#dialog:has(#services),#dialog:has(#providerSetup),#dialog:has(#addProvider){max-height:90dvh;overflow-y:auto}
+#services .service{height:auto;min-height:57px;overflow-wrap:anywhere}
+#services .service span{min-width:0}
+#services .service svg{flex-shrink:0}
+#providerName,#balance #total{max-width:clamp(90px,16vw,230px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#dialog:has(#providerSetup) #title{min-width:0;overflow-wrap:anywhere}
+#dialog .addProvider{height:auto;border-style:dashed;color:var(--mint);text-align:left}
+#dialog .addProvider small{line-height:1.4}
+#providerSetup,#providerFields,#endpointFields,#manualRows,#modelSetup[open],.manualModel{display:grid;gap:14px;min-width:0}
+#providerSetup [hidden]{display:none}
+#providerSetup p{font-size:12.5px;line-height:1.5}
+#providerSetup #destination,#modelSetup summary{color:var(--mint);overflow-wrap:anywhere}
+#providerSetup #manualWarning,#dialogBody .chargeWarning{color:#ffca92}
+#providerSetup .providerPair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));gap:12px}
+#providerSetup .actions{flex-wrap:wrap;gap:12px}
+#modelSetup{padding:12px 0;border-block:1px solid var(--line)}
+#modelSetup summary{cursor:pointer}
+#modelSetup summary:before{content:'+'}
+#modelSetup[open] summary:before{content:'−'}
+#modelSetup[open] summary{margin-bottom:12px}
+#modelSetup[open] :is(p,#manualLabel,#manualRows){margin:10px 0}
+#dialog:has(#providerSetup)>.bar{position:sticky;top:0;z-index:2;background:#121517}
+#manualRows:empty{display:none}
+.manualModel{border-radius:10px;border:1px solid var(--line);padding:12px;margin:0}
+.manualModel legend{font-size:12px;color:#b4bbc3;padding:3px}
+.manualModel .danger{justify-self:end}
+#providerSetup [data-unit]{display:contents}
+#providerSetup .secondary{justify-self:start}
+#dialogBody .chargeWarning{display:flex;align-items:center;flex-direction:row;font-size:13px;line-height:1.4;cursor:pointer}
+#dialogBody .chargeWarning input{accent-color:var(--mint);width:16px;height:16px;flex:none}
+#dialogBody #pay:disabled{opacity:.45;cursor:not-allowed}

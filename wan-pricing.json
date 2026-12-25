@@ -1,0 +1,166 @@
+{
+  "currency": "USD",
+  "generatedAt": "2026-12-06T02:21:42.925Z",
+  "models": [
+    {
+      "id": "wan-3.0-spicy",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-spicy-480p-video",
+          "unit": "second",
+          "priceUsd": 0.030004
+        },
+        {
+          "priceRowId": "wan-3.0-spicy-720p-video",
+          "unit": "second",
+          "priceUsd": 0.060008
+        },
+        {
+          "priceRowId": "wan-3.0-spicy-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.120016
+        }
+      ]
+    },
+    {
+      "id": "wan-3.0-prime-spicy",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-prime-spicy-480p-video",
+          "unit": "second",
+          "priceUsd": 0.0476034
+        },
+        {
+          "priceRowId": "wan-3.0-prime-spicy-720p-video",
+          "unit": "second",
+          "priceUsd": 0.098007
+        },
+        {
+          "priceRowId": "wan-3.0-prime-spicy-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.196014
+        }
+      ]
+    },
+    {
+      "id": "wan-3.0-pro-spicy",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-pro-spicy-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.1080144
+        },
+        {
+          "priceRowId": "wan-3.0-pro-spicy-2k-video",
+          "unit": "second",
+          "priceUsd": 0.120016
+        },
+        {
+          "priceRowId": "wan-3.0-pro-spicy-4k-video",
+          "unit": "second",
+          "priceUsd": 0.1380184
+        }
+      ]
+    },
+    {
+      "id": "wan-3.0-prime-pro-spicy",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-prime-pro-spicy-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.182013
+        },
+        {
+          "priceRowId": "wan-3.0-prime-pro-spicy-2k-video",
+          "unit": "second",
+          "priceUsd": 0.196014
+        },
+        {
+          "priceRowId": "wan-3.0-prime-pro-spicy-4k-video",
+          "unit": "second",
+          "priceUsd": 0.2170155
+        }
+      ]
+    },
+    {
+      "id": "wan-3.0",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-480p-video",
+          "unit": "second",
+          "priceUsd": 0.030004
+        },
+        {
+          "priceRowId": "wan-3.0-720p-video",
+          "unit": "second",
+          "priceUsd": 0.060008
+        },
+        {
+          "priceRowId": "wan-3.0-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.120016
+        }
+      ]
+    },
+    {
+      "id": "wan-3.0-prime",
+      "prices": [
+        {
+          "priceRowId": "wan-3.0-prime-480p-video",
+          "unit": "second",
+          "priceUsd": 0.0476034
+        },
+        {
+          "priceRowId": "wan-3.0-prime-720p-video",
+          "unit": "second",
+          "priceUsd": 0.098007
+        },
+        {
+          "priceRowId": "wan-3.0-prime-1080p-video",
+          "unit": "second",
+          "priceUsd": 0.196014
+        }
+      ]
+    },
+    {
+      "id": "wan2.7-i2v-spicy",
+      "prices": [
+        {
+          "priceRowId": "wan-27-720-video",
+          "unit": "second",
+          "priceUsd": 0.169
+        },
+        {
+          "priceRowId": "wan-27-1080-video",
+          "unit": "second",
+          "priceUsd": 0.26
+        }
+      ]
+    },
+    {
+      "id": "wan-animate",
+      "prices": [
+        {
+          "priceRowId": "wan-animate-480-video",
+          "unit": "second",
+          "priceUsd": 0.0689
+        },
+        {
+          "priceRowId": "wan-animate-720-video",
+          "unit": "second",
+          "priceUsd": 0.143
+        }
+      ]
+    },
+    {
+      "id": "wan-face-swap",
+      "prices": [
+        {
+          "priceRowId": "wan-face-swap",
+          "unit": "image",
+          "priceUsd": 0.0169
+        }
+      ]
+    }
+  ]
+}
