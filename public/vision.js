@@ -1,6 +1,6 @@
 'use strict';
 // Analysis and image generation have separate consent and billing. An
-// attachment enters this queue only through a local file picker/drop/paste.
+// imported clip needs separate opt-in before sending a reduced preview.
 const StudioVision=(()=>{
  const providers={openai:'OpenAI',anthropic:'Claude',compatible:'OpenAI compatible'};
  const defaults={openai:'gpt-4.1-mini',anthropic:'claude-haiku-5-5',compatible:''};
@@ -118,7 +118,7 @@ const StudioVision=(()=>{
    row.attempted=true;row.error='';
    row.busy=schedule(async()=>{
      if(!valid()||automatic&&!current.auto)return;
-     const image=await preview(file);
+     const image=role==='motion'?await ClipAnalysis.sheet(file):await preview(file);
      if(!valid()||automatic&&!current.auto)return;
      const data=await request('analyze',{image,role,mode,notes:notes.trim(),automatic});
      row.text=data.text;row.model=data.model;
@@ -132,13 +132,13 @@ const StudioVision=(()=>{
    el.classList.toggle('vError',!!row.error);
    el.textContent=row.busy?'Analyzing reference…':row.error||row.model||''
  }
- function controls(host,manual){
+ function controls(host,manual,motion=false){
    host.innerHTML='<button type="button" class="visionSettings"></button><button type="button" class="vAnalyze">Analyze image</button><span role="status" class="vStatus" hidden></span>';
    host.querySelector('.vAnalyze').onclick=manual;paint();
    return (row={},disabled=false)=>{
      const btn=host.querySelector('.vAnalyze');
      btn.disabled=disabled||!!row.busy;
-     btn.textContent=row.text?'Analyze again':'Analyze image';
+     btn.textContent=row.text?'Analyze again':motion?'Describe motion':'Analyze image';
      status(host.querySelector('.vStatus'),row)
    }
  }
@@ -197,20 +197,22 @@ const StudioVision=(()=>{
    }}
  }
  function source(host,entry,notifyChange){
-   if(!host||entry?.kind!=='image'){if(host)host.hidden=true;return}
+   const motion=entry?.kind==='video'&&!!entry.shared;
+   if(!host||entry?.kind!=='image'&&!motion){if(host)host.hidden=true;return}
    host.hidden=false;
-   const file=entry.file,row=result(file,'source');
+   const role=motion?'motion':'source';
+   const file=entry.file,row=result(file,role);
    const render=controls(host,async()=>{
      const notes=entry.notes||'';
-     const text=await analyze(file,'source','normal',notes.slice(0,2000),false,()=>host.isConnected);
+     const text=await analyze(file,role,'normal',notes.slice(0,2000),false,()=>host.isConnected);
      if(text&&(entry.notes||'')===notes){
        entry.notes=field.value=text;
        entry.touched=false;
        notifyChange()
      }
-   });
+   },motion);
    const field=document.createElement('textarea');
-   field.rows=2;field.placeholder='Describe this pose or camera angle…';field.setAttribute('aria-label','Source notes');
+   field.rows=2;field.placeholder=motion?'Describe movement or camera timing…':'Describe this pose or camera angle…';field.setAttribute('aria-label','Source notes');
    field.value=entry.notes||'';field.oninput=()=>{entry.notes=field.value;entry.touched=true;notifyChange()};
    const suggestion=document.createElement('div');suggestion.className='vSuggestion';
    host.append(field,suggestion);

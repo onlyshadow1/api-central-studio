@@ -15,9 +15,16 @@ const backend = 'http://' + loopback + ':' + proxyPort;
 const setupUrl = 'https://console.tailscale.com/admin/dns';
 const exe = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe');
 const sessionSeconds = 7 * 24 * 3600, pairMillis = 300000;
+const rememberedSeconds = 365 * 24 * 3600;
 const cookieName = '__Host-APICentralStudio';
 const fresh = () => randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest();
+const fingerprint = owner => digest(JSON.stringify([owner.host,owner.login,owner.id,owner.node])).toString('hex');
+const savedMatch = (hash,value) => typeof hash==='string' && /^[a-f0-9]{64}$/.test(hash) &&
+  /^[\w-]{43}$/.test(value) && timingSafeEqual(Buffer.from(hash,'hex'),digest(value));
+function setSessionCookie(res,value,seconds){
+  res.setHeader('Set-Cookie',cookieName+'='+value+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+seconds);
+}
 
 async function cli(...args) {
   const {stdout} = await promisify(execFile)(exe, args, {windowsHide:true,timeout:5000,maxBuffer:8*1024**2});
@@ -41,7 +48,7 @@ function ownerOf(status) {
   const https = status.MagicDNSEnabled !== false && status.CurrentTailnet?.MagicDNSEnabled !== false &&
     (status.CertDomains == null ? capability : Array.isArray(status.CertDomains) &&
       status.CertDomains.some(domain => typeof domain === 'string' && domain.toLowerCase().replace(/\.$/, '') === name));
-  return {login, host, origin:'https://' + host, id:self.UserID, https};
+  return {login, host, origin:'https://' + host, id:self.UserID, node:self.ID, https};
 }
 function serveState(config, host) {
   // Do not touch another service. Even secure cookies are shared across
@@ -72,25 +79,78 @@ function reject(res, code, message) {
   return send(res, code, {error:message});
 }
 
+// This function runs in the paired browser. Its source contains no server
+// variables or credentials. Keep the host-only Strict cookie on every route.
+async function pairInBrowser(canPair) {
+  const fragment=location.hash.slice(1),landing=location.search==='';
+  history.replaceState(null,'','/');
+  const valid=value=>/^[A-Za-z0-9_-]{43}$/.test(value);
+  const shared=!canPair&&fragment.startsWith('share=')&&fragment.length<16384;
+  const destination=shared?'/?shared#'+fragment:'/?studio'+(['history','import','iphone-shortcut'].includes(fragment)?'#'+fragment:'');
+  const get=id=>document.getElementById(id);
+  const status=get('status'),manual=get('manual'),input=get('pairCode'),button=get('pairSubmit');
+  const lang=navigator.language.slice(0,2);
+  const messages={
+    en:['Pair this browser','Pairing code','Pair & open Studio','Paste your reusable code or scan a five-minute QR code from your PC.','Checking your connection…','Connecting…','Paste the complete code or pairing link.','Check your code. If you used a QR code, scan a new one.','The browser did not save the session. Allow cookies and try again.','Could not reach Studio. Check Tailscale and try again.'],
+    pt:['Parear este navegador','Código de pareamento','Parear e abrir o Studio','Cole seu código reutilizável ou escaneie o QR code do PC, válido por cinco minutos.','Verificando a conexão…','Conectando…','Cole o código completo ou o link de pareamento.','Verifique o código. Se usou um QR code, escaneie um novo.','O navegador não salvou a sessão. Permita cookies e tente novamente.','Não foi possível acessar o Studio. Verifique o Tailscale e tente novamente.'],
+    es:['Vincular este navegador','Código de vinculación','Vincular y abrir Studio','Pega tu código reutilizable o escanea el código QR del PC, válido durante cinco minutos.','Comprobando la conexión…','Conectando…','Pega el código completo o el enlace de vinculación.','Comprueba el código. Si usaste un código QR, escanea uno nuevo.','El navegador no guardó la sesión. Permite las cookies y vuelve a intentarlo.','No se pudo acceder a Studio. Comprueba Tailscale e inténtalo de nuevo.']
+  };
+  const [title,label,submit,help,checking,connecting,invalid,expired,cookies,offline]=messages[lang]||messages.en;
+  get('pairTitle').textContent=title;get('pairHelp').textContent=help;get('pairLabel').textContent=label;
+  button.textContent=submit;status.textContent=checking;
+  let busy=false;
+  function show(message=''){
+    status.textContent=message;
+    busy=false;button.disabled=input.disabled=false;manual.hidden=false;
+  }
+  async function resume(){
+    const ready=await fetch('/share-ready',{credentials:'same-origin',cache:'no-store',redirect:'error'});
+    if(!ready.ok)return false;
+    location.replace(destination);
+    return true;
+  }
+  async function pair(value,typed=false){
+    if(busy)return;
+    let code=value.trim();
+    input.value='';
+    if(code.startsWith(location.origin+'/pair#')){code=code.slice(code.indexOf('#')+1);typed=false}
+    if(!valid(code))return show(invalid);
+    busy=true;button.disabled=input.disabled=true;status.textContent=connecting;
+    try{
+      const r=await fetch('/pair',{method:'POST',headers:{'X-Studio':'1','Content-Type':'text/plain','X-Studio-Pair':typed?'manual':'qr'},
+        body:code,credentials:'same-origin',cache:'no-store',redirect:'error'});
+      // An old link can open in a browser that already holds a valid cookie.
+      if(await resume())return;
+      show(r.ok?cookies:r.status===403?expired:offline);
+    }catch{show(offline)}
+  }
+  button.onclick=()=>pair(input.value,true);
+  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();button.click()}};
+  if(canPair&&valid(fragment))return pair(fragment);
+  // An external launch may omit a Strict cookie on its first request.
+  // Re-check from this origin, at most once per navigation.
+  if(landing){
+    try{if(await resume())return}catch{return show(offline)}
+  }
+  show();
+}
+
 function pairPage(res, canPair) {
-  // The fragment never reaches Tailscale's HTTP logs, the PC server, or a
-  // Referer header. No third-party QR service, script, font or other asset.
   const nonce = fresh();
   res.writeHead(canPair ? 200 : 401, {
     'Content-Type':'text/html; charset=utf-8',
     'Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; connect-src 'self'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'"
   });
   res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>API Central Studio</title><style nonce="' + nonce + '">body{color:#f0f5f5;background:#101415;font:18px/1.55 system-ui;margin:15vh auto;padding:0 8vw;max-width:28em}h1{color:#55dfca;font-size:24px}</style>' +
-    '<h1>API Central Studio</h1><p id="status" role="status">Scan a new pairing code on your PC.</p>' +
-    '<script nonce="' + nonce + '">(async()=>{' +
-    'const token=location.hash.slice(1); history.replaceState(null,"","/");' +
-    'const status=document.getElementById("status"),lang=navigator.language.slice(0,2);' +
-    'const [start,again]=({pt:["Conectando…","No PC, gere um novo código QR e escaneie com o iPhone."],es:["Conectando…","Genera un nuevo código QR en el PC y escanéalo con el iPhone."]})[lang]||["Connecting…","Create a new QR code on your PC and scan it with your iPhone."];' +
-    'status.textContent=again;' +
-    (canPair ? 'if(!/^[A-Za-z0-9_-]{43}$/.test(token))return;status.textContent=start;' +
-    'try{const r=await fetch("/pair",{method:"POST",headers:{"X-Studio":"1","Content-Type":"text/plain"},body:token,redirect:"error"});if(r.ok){location.replace("/");return}}catch{}status.textContent=again;' : '') +
-    '})();</script></html>');
+    '<title>API Central Studio</title><style nonce="'+nonce+'">'+
+    '*{box-sizing:border-box}body{color:#f5f3ff;background:#0c0b11;font:16px/1.5 system-ui;margin:0;padding:12vh 6vw 36px}main{max-width:400px;margin:auto}'+
+    'header{color:#bda6ff;font-size:15px;font-weight:650}h1{font-size:27px;letter-spacing:-.8px;margin:12px 0}p{color:#bcb8cd}label{display:block;font-size:14px;font-weight:600;margin:24px 0 8px}'+
+    'input,button{width:100%;font:inherit;padding:12px;border-radius:11px;border:1px solid #4c465f;background:#1a1723;color:inherit}input:focus{outline:2px solid #b79bff}button{margin-top:12px;font-weight:650;background:#c2adff;color:#191030;border:0}button:disabled{opacity:.6}#status{color:#dbceff}</style>'+
+    '<main><header>API Central Studio</header><h1 id="pairTitle">Pair this browser</h1><div id="manual" hidden>'+
+    '<p id="pairHelp"></p><label for="pairCode" id="pairLabel">Pairing code</label>'+
+    '<input id="pairCode" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="go" maxlength="512">'+
+    '<button id="pairSubmit" type="button">Pair &amp; open Studio</button></div><p id="status" role="status">Checking your connection…</p></main>'+
+    '<script nonce="'+nonce+'">('+pairInBrowser.toString()+')('+(canPair?'true':'false')+');</script></html>');
 }
 async function readToken(req) {
   let value = '';
@@ -112,12 +172,13 @@ function getCookie(value) {
 // Positive allowlists only. Never forward the management endpoint, account
 // mutations, arbitrary pathnames, authorization, cookies or Tailscale headers.
 const postPaths = new Set(['/info','/balance','/quote','/validate','/upload','/generate','/status',
-  '/archive','/archive-check','/camera-run','/camera-status','/reference-ai','/lab-library']);
+  '/archive','/archive-check','/camera-run','/camera-status','/reference-ai','/lab-library','/share-video','/share-file','/phone-alerts','/phone-shortcut']);
+const installAssets=new Set(['/studio.webmanifest','/studio-180.png','/studio-192.png','/studio-512.png','/studio-sw.js']);
 const result = /^\/results\/[a-f0-9]{64}\.(?:mp4|mov|webm|jpg|png|webp)$/;
 const asset = /^\/(?:[\w-][\w.-]*\.(?:js|css|html|jpg|ttf|txt|svg)|providers\.json)?$/;
 function allowed(method, route) {
   if (method === 'POST') return postPaths.has(route);
-  if (method === 'GET') return asset.test(route) || result.test(route);
+  if (method === 'GET') return route==='/share-ready'||asset.test(route) || result.test(route);
   return method === 'HEAD' && result.test(route);
 }
 function pick(headers, names) {
@@ -140,7 +201,7 @@ function relay(req, res, request) {
       return reject(res, 502, 'Unexpected redirect from API Central Studio.');
     }
     res.writeHead(incoming.statusCode, pick(incoming.headers, ['content-type','content-length','content-range',
-      'accept-ranges','content-security-policy','cross-origin-resource-policy','x-camera-available']));
+      'accept-ranges','content-security-policy','cross-origin-resource-policy','x-camera-available','x-clip-id','x-clip-source']));
     incoming.on('error', () => res.destroy());
     incoming.pipe(res);
   });
@@ -153,9 +214,32 @@ function relay(req, res, request) {
 
 function createPhoneService({
   run = cli, start = spawn, createServer = http.createServer, request = http.request,
-  now = Date.now, pause = wait
+  now = Date.now, pause = wait, store=null, alerts=null
 } = {}) {
-  let current, pending, session, queue = Promise.resolve();
+  let current, pending, session, queue = Promise.resolve(),retry,closed=false;
+  // Persistence is opt-in and only the original PC and account may resume it.
+  // All saved identifiers are digests. No credential is returned by status.
+  let saved=null,readError=false;
+  try{saved=store?.read()||null}catch{readError=true}
+  function owns(owner){
+    return !!saved && !!owner?.node && saved.owner===fingerprint(owner);
+  }
+  function remember(owner){
+    if(!store||!owner.node)throw Error('Check the PC identity in Tailscale.');
+    const code=fresh(),data={owner:fingerprint(owner),code:digest(code).toString('hex'),sessions:[]};
+    try{store.write(data)}
+    catch{throw Error('Could not save the reusable code. Check PC storage and try again.')}
+    saved=data;readError=false;
+    session=pending=null;
+    alerts?.revoke();
+    return code;
+  }
+  function audience(){
+    if(!current?.ready)return null;
+    const sessions=owns(current.owner)?saved.sessions.slice():
+      session&&session.expiresAt>now()?[session.hash.toString('hex')]:[];
+    return {origin:current.owner.origin,sessions};
+  }
   function stop(instance = current) {
     if (!instance || current !== instance) return;
     current = pending = session = null;
@@ -167,7 +251,8 @@ function createPhoneService({
   }
   function resultFor(state) {
     const enabled = state === 'on';
-    return {state,enabled,paired:enabled && !!session && session.expiresAt > now(),
+    return {state,enabled,paired:enabled && ((!!session && session.expiresAt > now()) || (owns(current.owner)&&saved.sessions.length>0)),
+      ...(saved||readError?{remembered:true}:{}),
       ...(enabled ? {url:current.owner.origin + '/'} : {}),
       ...(enabled && pending && pending.expiresAt>now() ? {pending:true} : {})};
   }
@@ -177,7 +262,8 @@ function createPhoneService({
         try {
           const owner = ownerOf(await run('status','--json'));
           if (!owner?.https || owner.login !== instance.owner.login || owner.host !== instance.owner.host ||
-              owner.id !== instance.owner.id || serveState(await run('serve','status','--json'), owner.host) !== 'active') {
+              owner.id !== instance.owner.id || owner.node !== instance.owner.node ||
+              serveState(await run('serve','status','--json'), owner.host) !== 'active') {
             stop(instance);
             return false;
           }
@@ -210,18 +296,63 @@ function createPhoneService({
     if (req.url === '/pair' && write) {
       const token = await readToken(req);
       // No awaits between verification, consumption and session rotation.
-      if (current !== instance || !verified(pending, token, now())) return deny();
-      pending = null;
+      if (current !== instance) return deny();
+      const qr=verified(pending,token,now());
+      const durable=owns(instance.owner);
+      if(!qr&&!(durable&&h['x-studio-pair']==='manual'&&savedMatch(saved.code,token)))return deny();
       const secret = fresh();
-      session = {hash:digest(secret), expiresAt:now()+sessionSeconds*1000};
-      res.setHeader('Set-Cookie',cookieName+'='+secret+'; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age='+sessionSeconds);
+      if(durable){
+        const previous=getCookie(h.cookie);
+        const sessions=saved.sessions.filter(hash=>!savedMatch(hash,previous));
+        const data={...saved,sessions:[digest(secret).toString('hex'),...sessions].slice(0,6)};
+        store.write(data);saved=data;
+      }else session = {hash:digest(secret), expiresAt:now()+sessionSeconds*1000};
+      if(qr)pending = null;
+      setSessionCookie(res,secret,durable?rememberedSeconds:sessionSeconds);
       return send(res,200,{paired:true});
     }
     const route = req.url.split('?')[0];
+    // iOS may fetch installation assets without a cookie. Still require this
+    // PC's verified Tailscale identity and never serve application data here.
+    if(req.method==='GET'&&installAssets.has(route))return relay(req,res,request);
     if (!allowed(req.method,route)) return reject(res,403,'Use API Central Studio on the PC for this action.');
-    if (!verified(session, getCookie(h.cookie), now())) {
+    const cookie=getCookie(h.cookie);
+    const remembered=owns(instance.owner)&&saved.sessions.some(hash=>savedMatch(hash,cookie));
+    if (!remembered && !verified(session, cookie, now())) {
       if (req.method === 'GET' && route === '/') return pairPage(res,false);
       return reject(res,401,'Pair this phone again from API Central Studio on the PC.');
+    }
+    if(remembered&&route==='/')setSessionCookie(res,cookie,rememberedSeconds);
+    if(route==='/share-ready')return send(res,200,{paired:true});
+    if(route==='/phone-alerts'||route==='/phone-shortcut'){
+      if((route==='/phone-alerts'&&!alerts)||req.url!==route)return deny();
+      try{
+        const chunks=[];let length=0;
+        for await(const chunk of req){
+          length+=chunk.length;
+          if(length>8192)return reject(res,413,'Request too large.');
+          chunks.push(chunk);
+        }
+        const id=digest(cookie).toString('hex');
+        if(current!==instance||!audience()?.sessions.includes(id))return deny();
+        const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if(route==='/phone-shortcut'){
+          // Bind the shortcut to this owner's pairing. A browser can register
+          // its own marker, never a marker taken from an incoming link.
+          if(!remembered||!owns(instance.owner))return deny();
+          const valid=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
+          if(!valid(data.local)||(data.match!==undefined&&!valid(data.match)))return deny();
+          const hash=marker=>digest('studio-share-v1:'+marker).toString('hex');
+          const known=saved.shortcuts||[],local=hash(data.local);
+          const recognized=!!data.match&&known.includes(hash(data.match));
+          if(!known.includes(local)){
+            const next={...saved,shortcuts:[local,...known].slice(0,6)};
+            store.write(next);saved=next
+          }
+          return send(res,200,{recognized})
+        }
+        return send(res,200,await alerts.handle(data,id));
+      }catch{return reject(res,400,'Could not update this phone setting.')}
     }
     relay(req,res,request);
   }
@@ -232,6 +363,7 @@ function createPhoneService({
     if (serveState(config,owner.host) !== 'free') {
       throw Error('Another Tailscale web service is already active. No settings were changed.');
     }
+    if(closed)throw Error('Studio is shutting down.');
     const instance = {owner,ready:false,onExit:() => stop(instance)};
     instance.server = createServer((req,res) => handle(instance,req,res)
       .catch(() => reject(res,502,'Phone request failed. Check History before retrying a generation.')));
@@ -241,6 +373,7 @@ function createPhoneService({
         instance.server.once('error',() => reject(Error('The local phone port is unavailable.')));
         instance.server.listen(proxyPort,loopback,resolve);
       });
+      if(closed||instance!==current)throw Error('Studio is shutting down.');
       instance.server.on('error',() => stop(instance));
       // Foreground mode ties Serve to this CLI session. Never run Funnel,
       // reset another user's configuration, or leave a --bg rule behind.
@@ -269,9 +402,23 @@ function createPhoneService({
     }
   }
   async function perform(action) {
-    if (action === 'disable') {stop();return resultFor('off')}
-    if (!['status','enable','pair'].includes(action)) throw Error('Unknown phone action.');
+    if(closed)throw Error('Studio is shutting down.');
+    if (action === 'disable') {
+      stop();
+      alerts?.revoke();
+      const remove=!!saved||readError;
+      saved=null;
+      if(remove){
+        try{store.clear();readError=false}
+        catch{readError=true;throw Error('Access stopped. Cannot remove saved pairing. Check PC storage and try again before restarting.')}
+      }
+      return resultFor('off')
+    }
+    if (!['status','enable','pair','remember','restore'].includes(action)) throw Error('Unknown phone action.');
+    if(action==='restore'&&(!saved||current))return resultFor(current?.ready?'on':'off');
+    if(readError)throw Error('Saved pairing could not be read. Turn off access on the PC and try again.');
     if (current) await inspect(current);
+    const alreadyEnabled=!!current;
     if (!current) {
       let status;
       try {status = await run('status','--json')}
@@ -279,10 +426,20 @@ function createPhoneService({
       const owner = ownerOf(status);
       if (!owner) return resultFor('signed-out');
       if (!owner.https) return {...resultFor('https-required'),setupUrl};
-      if (action !== 'enable') return resultFor('off');
+      if (closed||!['enable','restore','remember'].includes(action)) return resultFor('off');
+      if (saved&&!owns(owner))return resultFor('signed-out');
       await enable(owner);
     }
     if (!current?.ready) return resultFor('off');
+    if(action==='remember'){
+      try{
+        const code=remember(current.owner);
+        return {...resultFor('on'),code};
+      }catch(error){
+        if(!alreadyEnabled)stop();
+        throw error;
+      }
+    }
     const result = resultFor('on');
     if (action === 'enable' || action === 'pair') {
       const token = fresh();
@@ -297,7 +454,16 @@ function createPhoneService({
     queue = next.catch(() => {});
     return next;
   }
-  return {control,close:() => stop()};
+  function restore(){
+    if(!store||closed||retry)return;
+    const resume=()=>{
+      if(!closed&&saved&&!current)void control('restore').catch(()=>{});
+    };
+    resume();
+    // Windows can start Studio before Tailscale finishes connecting.
+    retry=setInterval(resume,30000);retry.unref();
+  }
+  return {control,restore,audience,close:()=>{closed=true;clearInterval(retry);stop()}};
 }
 
 // PC-only convenience wrapper. It talks to the already running clone, never to

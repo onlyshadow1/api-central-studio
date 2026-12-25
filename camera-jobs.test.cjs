@@ -5,6 +5,7 @@ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:pa
 const {setTimeout:delay}=require('node:timers/promises');
 const {createServer}=require('./server.cjs');
 const {ResultArchive}=require('./results.cjs');
+const {createCameraJobs}=require('./camera-jobs.cjs');
 
 const png=Buffer.from('89504e470d0a1a0a0000000d49484452','hex');
 const mp4=Buffer.from('000000206674797069736f6d00000200','hex');
@@ -98,6 +99,50 @@ test('Archiving and checking a result never start Camera Room. Only an approved 
   assert.equal(calls[0].kind,'video');
   assert.equal(path.basename(calls[0].file),path.basename(url));
   assert.deepEqual(await fs.readFile(calls[0].file),mp4);
+});
+
+test('export alerts follow each actual attempt once, without exposing details or blocking retries',async t=>{
+  const {directory,save}=await fixture(t);
+  const results=new ResultArchive(path.join(directory,'results'));
+  const item=await save(),events=[],gate=Promise.withResolvers();
+  let attempts=0;
+  const jobs=createCameraJobs({directory,results,
+    cameraRoom:async()=>{
+      if(++attempts===1){
+        await gate.promise;
+        throw Error('private export path');
+      }
+      return finished;
+    },
+    notify(...args){
+      events.push(args);
+      if(events.length===1)throw Error('notification could not be sent');
+      return Promise.reject(Error('notifications offline'));
+    }
+  });
+  const request=start=>jobs.request(item.model,{...item,approved:true},'video',start);
+  async function settle(){
+    for(let i=0;i<250;i++){
+      const result=await request(false);
+      if(['done','failed'].includes(result.status))return result;
+      await delay(10);
+    }
+    assert.fail('Export attempt did not finish');
+  }
+  assert.equal((await request(false)).status,'idle');
+  await assert.rejects(jobs.request(item.model,item,'video',true),/Approve/);
+  try{
+    await Promise.all([request(true),request(true)]);
+    assert.deepEqual(events,[]);
+  }finally{gate.resolve()}
+  assert.equal((await settle()).status,'failed');
+  assert.equal((await request(false)).status,'failed');
+  assert.deepEqual(events,[['export-failed']]);
+  await request(true);
+  assert.deepEqual(await settle(),{status:'done',...finished});
+  assert.equal((await request(true)).status,'done');
+  assert.equal(attempts,2);
+  assert.deepEqual(events,[['export-failed'],['export-ready']]);
 });
 
 test('The approved task, provider, model, media type, layer and exact local URL must all match',async t=>{

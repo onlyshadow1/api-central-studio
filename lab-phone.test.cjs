@@ -7,16 +7,17 @@ const {createPhoneService} = require('./lab-phone.cjs');
 const host = 'desktop.tail-example.ts.net:10000';
 const origin = 'https://' + host;
 const login = 'tester@example.com';
-const owner = () => ({BackendState:'Running',Self:{UserID:77,DNSName:'desktop.tail-example.ts.net.'},
+const owner = () => ({BackendState:'Running',Self:{ID:'stable-node',UserID:77,DNSName:'desktop.tail-example.ts.net.'},
   User:{77:{LoginName:login}},CertDomains:['desktop.tail-example.ts.net']});
 const serve = () => ({Foreground:{only:{TCP:{10000:{HTTPS:true}},Web:{[host]:{
   Handlers:{'/':{Proxy:'http://127.0.0.1:43918'}}}}}}});
 
 // All networking and child processes are replaced, including the listener,
 // Serve status checks and loopback forwarding. No keys, files or uploads.
-function setup(t) {
+function setup(t,store,alerts) {
   const fx = {clock:1000,status:owner(),config:null,starts:[],forwards:[],runCalls:[],closed:0};
   const service = createPhoneService({
+    store,alerts,
     now:() => fx.clock,
     pause:async () => {},
     run:async (...args) => {
@@ -64,6 +65,8 @@ function setup(t) {
   });
   t.after(() => service.close());
   fx.control = service.control;
+  fx.restore = service.restore;
+  fx.close = service.close;
   fx.send = async (url, {method='GET',headers={},body='',ip='127.0.0.1',cookie}={}) => {
     const req=Readable.from([Buffer.from(body)]);
     Object.assign(req,{url,method,socket:{remoteAddress:ip},headers:{
@@ -85,6 +88,7 @@ function setup(t) {
     return {code:res.code,headers:res.headers,body:Buffer.concat(chunks).toString()};
   };
   fx.pair = async source => fx.send('/pair',{method:'POST',body:new URL(source.pairUrl).hash.slice(1)});
+  fx.manual = (code,cookie) => fx.send('/pair',{method:'POST',body:code,cookie,headers:{'x-studio-pair':'manual'}});
   fx.signIn = async () => {
     const link=await fx.control('enable');
     const result=await fx.pair(link);
@@ -93,6 +97,135 @@ function setup(t) {
   };
   return fx;
 }
+
+// Serialize between writes and reads so a restarted service shares no objects.
+function memoryStore() {
+  return {
+    raw:null,
+    read(){return JSON.parse(this.raw)},
+    write(data){this.raw=JSON.stringify(data)},
+    clear(){this.raw=null}
+  };
+}
+
+test('an unsuccessful first save stops private access and a failed rotation keeps the old code',async t=>{
+  const store=memoryStore(),fx=setup(t,store),write=store.write;
+  const fail=()=>{throw Error('private storage path')};
+  store.write=fail;
+  await assert.rejects(fx.control('remember'),/^Error: Could not save the reusable code\./);
+  assert.equal(fx.child.killed,true);
+  assert.equal((await fx.control('status')).state,'off');
+  store.write=write;
+  const {code}=await fx.control('remember');
+  store.write=fail;
+  await assert.rejects(fx.control('remember'),/Could not save the reusable code/);
+  store.write=write;
+  assert.equal((await fx.manual(code)).code,200);
+});
+
+function rememberedCookie(reply) {
+  assert.equal(reply.code,200);
+  assert.match(reply.headers['set-cookie'],/^__Host-APICentralStudio=[\w-]{43}; Secure; HttpOnly; Path=\/; SameSite=Strict; Max-Age=31536000$/);
+  return reply.headers['set-cookie'].split(';')[0];
+}
+
+test('remembered sessions and reusable manual code survive restart without saving secrets',async t => {
+  const store=memoryStore(), first=setup(t,store);
+  first.restore();
+  assert.equal((await first.control('status')).state,'off');
+  assert.equal(first.starts.length,0);
+  const {code,remembered}=await first.control('remember');
+  assert.equal(remembered,true);
+  assert.match(code,/^[\w-]{43}$/);
+  for (const headers of [{},{'x-studio-pair':'qr'}]) {
+    assert.equal((await first.send('/pair',{method:'POST',body:code,headers})).code,403);
+  }
+  const phone=rememberedCookie(await first.manual(code));
+  const link=await first.control('pair');
+  const tablet=rememberedCookie(await first.pair(link));
+  assert.equal((await first.pair(link)).code,403);
+  const unused=await first.control('pair');
+  const beforeRestart=store.raw;
+  first.close();
+
+  const next=setup(t,store);
+  next.restore();
+  assert.deepEqual(await next.control('status'),{state:'on',enabled:true,paired:true,remembered:true,url:origin+'/'});
+  assert.equal(next.starts.length,1);
+  assert.equal((await next.pair(unused)).code,403);
+  next.clock+=8*24*3600*1000;
+  for (const cookie of [phone,tablet]) {
+    assert.equal(rememberedCookie(await next.send('/',{cookie})),cookie);
+  }
+  const replacement=rememberedCookie(await next.manual(code,phone));
+  assert.notEqual(replacement,phone);
+  assert.equal((await next.send('/share-ready',{cookie:phone})).code,401);
+  for (const cookie of [tablet,replacement]) {
+    assert.equal((await next.send('/share-ready',{cookie})).code,200);
+  }
+  for (const secret of [code,login,owner().Self.ID,'desktop.tail-example.ts.net',
+    new URL(link.pairUrl).hash.slice(1),new URL(unused.pairUrl).hash.slice(1),
+    ...[phone,tablet,replacement].map(cookie=>cookie.split('=')[1])]) {
+    assert.ok(!beforeRestart.includes(secret) && !store.raw.includes(secret));
+  }
+});
+
+test('saved access can only restart on the original Tailscale account and node',async t => {
+  const store=memoryStore(), first=setup(t,store);
+  const {code}=await first.control('remember');
+  const cookie=rememberedCookie(await first.manual(code));
+  first.close();
+  const raw=store.raw, next=setup(t,store);
+  for (const change of [
+    status=>status.User[77].LoginName='other@example.com',
+    status=>{status.Self.UserID=78;status.User[78]={LoginName:login}},
+    status=>status.Self.ID='another-node',
+    status=>delete status.Self.ID
+  ]) {
+    next.status=owner();
+    change(next.status);
+    for (const action of ['restore','enable','remember']) {
+      assert.equal((await next.control(action)).state,'signed-out');
+    }
+    assert.equal(next.starts.length,0);
+    assert.equal(next.address,undefined);
+    assert.equal(store.raw,raw);
+  }
+  next.status=owner();
+  assert.equal((await next.control('restore')).paired,true);
+  assert.equal((await next.send('/share-ready',{cookie})).code,200);
+  next.status.Self.ID='another-node';
+  next.clock+=30000;
+  assert.equal((await next.send('/share-ready',{cookie})).code,403);
+  assert.equal(next.child.killed,true);
+});
+
+test('rotating the code and disabling access revoke existing sessions and pending links',async t => {
+  const store=memoryStore(), fx=setup(t,store);
+  const original=await fx.control('remember');
+  const cookies=[rememberedCookie(await fx.manual(original.code)),rememberedCookie(await fx.manual(original.code))];
+  const link=await fx.control('pair');
+  const rotated=await fx.control('remember');
+  assert.notEqual(rotated.code,original.code);
+  assert.equal(rotated.paired,false);
+  assert.equal((await fx.pair(link)).code,403);
+  assert.equal((await fx.manual(original.code)).code,403);
+  for (const cookie of cookies) assert.equal((await fx.send('/share-ready',{cookie})).code,401);
+  const cookie=rememberedCookie(await fx.manual(rotated.code));
+  const pending=await fx.control('pair');
+  assert.equal((await fx.control('disable')).state,'off');
+  assert.equal(store.raw,null);
+  assert.equal((await fx.send('/share-ready',{cookie})).code,403);
+  fx.close();
+
+  const next=setup(t,store);
+  assert.equal((await next.control('restore')).state,'off');
+  assert.equal(next.starts.length,0);
+  await next.control('enable');
+  assert.equal((await next.pair(pending)).code,403);
+  assert.equal((await next.manual(rotated.code)).code,403);
+  assert.equal((await next.send('/share-ready',{cookie})).code,401);
+});
 
 test('default off, missing Tailscale, tagged nodes and unknown account all fail closed',async t => {
   const fx=setup(t);
@@ -216,6 +349,70 @@ test('owner and trusted Tailscale HTTPS host are mandatory before pairing or bro
   assert.match(success.headers['set-cookie'],/^__Host-APICentralStudio=[\w-]{43}; Secure; HttpOnly; Path=\/; SameSite=Strict; Max-Age=604800$/);
   assert.equal(success.body,'{"paired":true}');
 });
+test('install assets need the trusted Tailscale owner, push controls also require a current paired browser',async t=>{
+  const calls=[];
+  const fx=setup(t,memoryStore(),{
+    handle:async (input,id)=>{calls.push({input,id});return {ok:true}},
+    revoke:()=>calls.push('revoked')
+  });
+  const {code}=await fx.control('remember');
+  for(const asset of ['/studio.webmanifest','/studio-180.png','/studio-192.png','/studio-512.png','/studio-sw.js']){
+    assert.equal((await fx.send(asset)).code,200);
+    assert.equal((await fx.send(asset,{headers:{'tailscale-user-login':'other@example.com'}})).code,403);
+  }
+  const post={method:'POST',body:JSON.stringify({action:'status'})};
+  assert.equal((await fx.send('/phone-alerts',post)).code,401);
+  const cookie=rememberedCookie(await fx.manual(code));
+  assert.equal((await fx.send('/phone-alerts',{...post,cookie,headers:{origin:'https://example.test'}})).code,403);
+  assert.equal((await fx.send('/phone-alerts',{...post,cookie})).code,200);
+  assert.equal(calls[1].input.action,'status');
+  assert.match(calls[1].id,/^[0-9a-f]{64}$/);
+  assert.equal(fx.forwards.length,5);
+  await fx.control('disable');
+  assert.equal(calls.at(-1),'revoked');
+});
+
+test('paired browsers recognize saved shortcut markers across restart without granting sign-in',async t=>{
+  const store=memoryStore(),fx=setup(t,store);
+  const {code}=await fx.control('remember');
+  const first=rememberedCookie(await fx.manual(code)),second=rememberedCookie(await fx.manual(code));
+  const register=(phone,cookie,local,match)=>phone.send('/phone-shortcut',{
+    method:'POST',cookie,body:JSON.stringify({local,match})});
+  const a='a'.repeat(32),b='b'.repeat(32),c='c'.repeat(32);
+  assert.equal((await register(fx,undefined,a)).code,401);
+  assert.equal((await register(fx,first,'bad')).code,403);
+  assert.deepEqual(JSON.parse((await register(fx,first,a)).body),{recognized:false});
+  assert.deepEqual(JSON.parse((await register(fx,second,b,c)).body),{recognized:false});
+  assert.equal(store.raw.includes(a),false);
+  fx.close();
+  const next=setup(t,store);await next.control('restore');
+  assert.deepEqual(JSON.parse((await register(next,second,b,a)).body),{recognized:true});
+  assert.deepEqual(JSON.parse((await register(next,second,b,c)).body),{recognized:false});
+  const rotated=await next.control('remember');
+  assert.equal((await register(next,second,b,a)).code,401);
+  const third=rememberedCookie(await next.manual(rotated.code));
+  assert.equal(JSON.parse((await register(next,third,b,a)).body).recognized,false);
+  assert.equal(next.forwards.length,0);
+});
+
+test('shortcut handoff can resume a paired browser but cannot pair or relay anonymously',async t => {
+  const fx=setup(t);
+  const cookie=await fx.signIn();
+  const landing=await fx.send('/');
+  assert.equal(landing.code,401);
+  assert.match(landing.body,/share-ready/);
+  assert.equal((await fx.send('/share-ready')).code,401);
+  assert.equal((await fx.send('/share-video',{method:'POST'})).code,401);
+  assert.equal((await fx.send('/share-file',{method:'POST'})).code,401);
+  assert.equal((await fx.send('/share-file',{cookie})).code,403);
+  assert.equal((await fx.send('/share-video',{cookie})).code,403);
+  assert.equal((await fx.send('/share-ready',{cookie,method:'POST'})).code,403);
+  const resumed=await fx.send('/share-ready',{cookie});
+  assert.equal(resumed.code,200);
+  assert.deepEqual(JSON.parse(resumed.body),{paired:true});
+  assert.equal(resumed.headers['set-cookie'],undefined);
+  assert.equal((await fx.send('/?shared',{cookie})).code,200);
+});
 test('expired links, rotated sessions and expired cookies are not accepted',async t => {
   const fx=setup(t);
   const link=await fx.control('enable');
@@ -272,7 +469,7 @@ test('authorized requests preserve only vetted headers, media, queries and range
   }
   for (const route of ['/info','/balance','/quote','/validate','/upload?name=abc%20x.png',
     '/generate','/status','/archive','/archive-check','/camera-run','/camera-status','/reference-ai',
-    '/lab-library?action=load','/lab-library?action=save','/lab-library?action=photo&id=1234']) {
+    '/share-video','/share-file','/lab-library?action=load','/lab-library?action=save','/lab-library?action=photo&id=1234']) {
     assert.equal((await fx.send(route,{cookie,method:'POST',body:'{}'})).code,200,route);
   }
   fx.responseCode=206;
@@ -302,4 +499,101 @@ test('stopped child or changed account, network and Serve rules revoke existing 
     assert.ok(fx.child.killed);
   }
   assert.equal(fx.forwards.length,0);
+});
+
+// Simulate a Safari launch without a cookie on the initial navigation. The
+// page's same-origin fetches go through the in-memory service and cookie jar.
+async function openPairPage(fx, path, {cookie,blockCookies=false}={}) {
+  const location=new URL(path,origin), redirects=[], requests=[], elements={};
+  const page=await fx.send(location.pathname+location.search);
+  const script=page.body.match(/<script nonce="([^"]+)">([\s\S]*?)<\/script>/);
+  assert.ok(script);
+  assert.ok(page.headers['content-security-policy'].includes("'nonce-"+script[1]+"'"));
+  for (const [tag,id] of page.body.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
+    elements[id]={value:'',hidden:/\bhidden\b/.test(tag),textContent:''};
+  }
+  location.replace=url => redirects.push(url);
+  const history={replaceState(_state,_title,url){location.href=new URL(url,location).href}};
+  const fetch=async (url,{method='GET',headers={},body}={}) => {
+    const lower=Object.fromEntries(Object.entries(headers).map(([k,v]) => [k.toLowerCase(),v]));
+    requests.push({url,method,headers:lower,body});
+    const reply=await fx.send(url,{method,headers:lower,body,cookie});
+    if (!blockCookies && reply.headers['set-cookie']) cookie=reply.headers['set-cookie'].split(';')[0];
+    return {ok:reply.code===200,status:reply.code,json:async () => JSON.parse(reply.body)};
+  };
+  await require('node:vm').runInNewContext(script[2],{
+    document:{getElementById:id => elements[id]},navigator:{language:'pt-BR'},location,history,fetch,URL
+  });
+  return {elements,requests,redirects,location};
+}
+
+test('plain Safari and Shortcut launches recover an existing session only once',async t => {
+  const fx=setup(t), cookie=await fx.signIn();
+  for (const [path,destination] of [['/','/?studio'],['/#share=abc%2F123','/?shared#share=abc%2F123']]) {
+    const page=await openPairPage(fx,path,{cookie});
+    assert.deepEqual(page.requests.map(r => [r.method,r.url]),[['GET','/share-ready']]);
+    assert.deepEqual(page.redirects,[destination]);
+    const retry=await openPairPage(fx,destination,{cookie});
+    assert.deepEqual(retry.redirects,[]);
+  }
+});
+
+test('old QR links resume a paired browser but cannot sign in a different browser',async t => {
+  const fx=setup(t,memoryStore()), {code}=await fx.control('remember');
+  const link=await fx.control('pair');
+  const cookie=rememberedCookie(await fx.pair(link));
+  for (const path of [link.pairUrl,origin+'/pair#'+code]) {
+    const page=await openPairPage(fx,path);
+    assert.equal(page.requests[0].headers['x-studio-pair'],'qr');
+    assert.deepEqual(page.redirects,[]);
+    assert.equal(page.elements.manual.hidden,false);
+    const resumed=await openPairPage(fx,path,{cookie});
+    assert.deepEqual(resumed.redirects,['/?studio']);
+  }
+  const page=await openPairPage(fx,'/');
+  page.elements.pairCode.value=origin+'/pair#'+code;
+  await page.elements.pairSubmit.onclick();
+  assert.deepEqual(page.redirects,[]);
+  page.elements.pairCode.value=code;
+  await page.elements.pairSubmit.onclick();
+  assert.deepEqual(page.requests.filter(r=>r.method==='POST').map(r=>r.headers['x-studio-pair']),['qr','manual']);
+  assert.deepEqual(page.redirects,['/?studio']);
+});
+
+test('manual pairing rejects malformed codes locally and confirms a cookie before opening Studio',async t => {
+  const fx=setup(t), link=await fx.control('enable');
+  const token=new URL(link.pairUrl).hash.slice(1);
+  const {elements,requests,redirects}=await openPairPage(fx,'/');
+  assert.equal(elements.manual.hidden,false);
+  assert.deepEqual(redirects,[]);
+  const initial=requests.length;
+  for (const invalid of ['123456',token.slice(1),token+'a',token.slice(1)+'!']) {
+    elements.pairCode.value=invalid;
+    await elements.pairSubmit.onclick();
+    assert.equal(requests.length,initial);
+  }
+  elements.pairCode.value=token;
+  await elements.pairSubmit.onclick();
+  assert.equal(elements.pairCode.value,'');
+  assert.deepEqual(requests.slice(initial).map(r => [r.method,r.url]),[['POST','/pair'],['GET','/share-ready']]);
+  const post=requests[initial];
+  assert.equal(post.headers['x-studio'],'1');
+  assert.equal(post.headers['content-type'],'text/plain');
+  assert.equal(post.body,token);
+  assert.deepEqual(redirects,['/?studio']);
+});
+
+test('QR links submit the fragment automatically and stay on the page if cookies are blocked',async t => {
+  const fx=setup(t);
+  for (const blockCookies of [false,true]) {
+    const {pairUrl}=await fx.control('enable');
+    const page=await openPairPage(fx,pairUrl,{blockCookies});
+    assert.equal(page.location.hash,'');
+    const posts=page.requests.filter(r => r.method==='POST');
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].url,'/pair');
+    assert.equal(posts[0].body,new URL(pairUrl).hash.slice(1));
+    assert.equal(page.requests.at(-1).url,'/share-ready');
+    assert.deepEqual(page.redirects,blockCookies ? [] : ['/?studio']);
+  }
 });

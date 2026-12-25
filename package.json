@@ -1,7 +1,8 @@
 {
   "dependencies": {
     "@sogni-ai/sogni-client": "5.103.0",
-    "qrcode-generator": "2.0.4"
+    "qrcode-generator": "2.0.4",
+    "web-push": "4.0.0"
   },
   "name": "api-central-studio",
   "version": "1.0.0",

@@ -1,0 +1,69 @@
+/* The same bell opens the install guide in Safari and notification
+   settings in the standalone app. Only the paired phone inserts it. */
+#studioAlertButton {
+  position:relative; flex:none; width:40px; height:40px; border-radius:11px;
+  color:#d5c7ff; background:#201b31; border:1px solid #413560;
+}
+#studioAlertButton:hover,#studioAlertButton:focus-visible {
+  background:var(--active); border-color:var(--active-line); color:#eee9ff;
+}
+#studioAlertButton svg { width:20px; height:20px }
+#studioAlertButton[data-enabled=true]::after {
+  content:""; position:absolute; top:6px; right:7px; width:7px; height:7px;
+  border-radius:50%; background:#ad91ff; box-shadow:0 0 0 2px #201b31;
+}
+#studioAlerts {
+  width:min(92vw,392px); border-radius:20px; max-height:88dvh; overflow:auto;
+  overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+}
+#studioAlerts .bar { height:56px; padding:0 8px 0 20px }
+#studioAlerts [hidden] { display:none!important }
+#studioAlerts h2 { font-size:15px; letter-spacing:-.025em }
+#alertDismiss { width:44px; height:44px; border-radius:12px }
+#alertDismiss:hover { background:#242430 }
+#studioAlerts .alertBody {
+  display:grid; padding:20px; gap:14px; color:#e3dfec;
+  font-size:14px; line-height:1.5; overflow-wrap:anywhere;
+}
+#studioAlerts .alertHero { display:flex; gap:12px; align-items:center }
+#studioAlerts .alertHero svg {
+  width:42px; height:42px; padding:10px; background:var(--active);
+  color:#cfbdff; border-radius:13px;
+}
+#alertState { font-size:17px; line-height:1.3; color:var(--white) }
+#alertSteps { margin:0; padding:0; counter-reset:steps }
+#alertSteps li {
+  display:flex; gap:12px; counter-increment:steps; align-items:flex-start;
+  padding-block:12px; border-bottom:1px solid var(--line);
+}
+#alertSteps li::before {
+  content:counter(steps); flex:none; display:grid; place-items:center;
+  width:22px; height:22px; color:#d2c3ff; background:#302747;
+  border-radius:50%; font-size:12px; font-weight:600;
+}
+#alertHint { font-size:13px; color:var(--dim) }
+#alertNotice { font-size:13px; color:#ffbdab }
+#alertNotice[data-success=true] { color:#c6b2ff }
+#alertNotice:empty { display:none }
+#studioAlerts .alertBody button {
+  font-size:14px; min-height:46px; height:auto; padding:10px 12px; white-space:normal;
+}
+#studioAlerts #alertDisable { margin-block:-10px -6px; color:#d6d1df }
+#studioAlerts #alertDisable:hover { color:#fff }
+@media(max-width:700px) {
+  /* The account control is hidden over Tailscale. Reuse that space. */
+  .pairedPhone body:not(.labActive) header #studioAlertButton {
+    grid-row:2; grid-column:3; justify-self:end;
+  }
+  .pairedPhone .labActive header .grow { display:none }
+  .pairedPhone .labActive header .labTabs button {
+    padding-inline:6px; white-space:nowrap;
+  }
+}
+@media(max-width:365px) {
+  .pairedPhone .labActive header .brand { display:none }
+  .pairedPhone .labActive header .labTabs { margin-left:0; margin-right:auto }
+}
+@media(max-width:336px) {
+  .pairedPhone .labActive header .labTabs button { font-size:11px; padding-inline:4px }
+}

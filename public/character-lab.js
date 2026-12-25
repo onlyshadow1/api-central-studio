@@ -14,7 +14,11 @@ function thumb(f){
 }
 function revoke(file){if(urls.has(file)){URL.revokeObjectURL(urls.get(file));urls.delete(file)}}
 const queue={image:[],video:[]},active={video:0,image:0};
-const files=()=>queue[options.kind],current=()=>active[options.kind];
+// An incoming link can be edited before the underlying video is available.
+// Keep prior clips out of that prompt and out of the generation path.
+let linked=null;
+const waitingFile=()=>!!linked&&options.kind==='video';
+const files=()=>waitingFile()?[]:queue[options.kind],current=()=>waitingFile()?0:active[options.kind];
 let store,db,choices=[],loading=false,creating=false,opened=false;
 let wardrobeEdited=false;
 let runOffset=Number(options.runOffset)||0;
@@ -56,7 +60,7 @@ $('labTab').onclick=()=>showLab(true);
 function showReuse(){
  const button=$('labReuse');
  if(!button)return;
- button.hidden=!!files().length||!labSource||labSource.ref.kind!==options.kind;
+ button.hidden=waitingFile()||!!files().length||!labSource||labSource.ref.kind!==options.kind;
  if(!button.hidden)button.title=labSource.ref.name||labSource.ref.file.name||''
 }
 function reuseSource(){
@@ -134,7 +138,10 @@ function build(){
  root.ondragleave=e=>{if(!root.contains(e.relatedTarget))root.classList.remove('dragging')};
  root.ondrop=e=>{e.preventDefault();root.classList.remove('dragging');if(!modalEl.open)ingest([...e.dataTransfer.files])}
 }
-function marked(id,val){$(id).querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===val))}
+function marked(id,val){
+ for(const group of [$(id),$('clip-'+id)])
+   group?.querySelectorAll('[data-key]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===val))
+}
 function paint(){
  const video=options.kind==='video';
  marked('labKinds',options.kind);$('labFiles').accept=video?'video/mp4,video/quicktime,.mp4,.mov':'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
@@ -210,20 +217,21 @@ function renderPerson(){
  (item?'<button class="labMini" id="labCardsEdit" title="Manage identity references">'+refs.slice(1,4).map(f=>'<img alt="" src="'+thumb(f)+'">').join('')+'</button><button id="editPerson" class="secondary">'+symbol('sliders-horizontal')+'Edit</button>':'')+'</div>'+
  (item?.text?'<p class="labBio" title="'+escAttr(item.text)+'">'+esc(item.text)+'</p>':'')+
  (item?'<p class="labGuard">'+symbol('shield-check')+'Only these cards define the face, body, proportions and markings.</p>':'');
- $('pickPerson').onclick=pickPerson;
+ $('pickPerson').onclick=()=>pickPerson();
  if(item)$('editPerson').onclick=$('labCardsEdit').onclick=()=>edit('people',item)
 }
 function sourceName(){return options.who==='keep'?'Original person':'Choose a character'}
-function choosePerson(id){
+function choosePerson(id,only=false){
  options.wardrobes[options.who]=options.outfit;
- options.who=id;options.outfit=options.wardrobes[id]||'keep';
+ options.who=id;options.outfit=only?'keep':options.wardrobes[id]||'keep';
+ if(only){options.scene='keep';options.rotate=false}
  modalEl.close();paint()
 }
-function pickPerson(){
+function pickPerson(only=false){
  dialog('Choose a character','<div class="personChoices">'+[{id:'keep',name:'Original person',files:[]},...db.people].map(x=>
  '<button data-who="'+escAttr(x.id)+'">'+(x.files.length?'<img src="'+thumb(x.files[0])+'" alt="">':symbol('video'))+'<span>'+esc(x.name)+'<small>'+(x.files.length?x.files.length+' saved references':'Use the person from the source')+'</small></span>'+(options.who===x.id?symbol('check'):'')+'</button>').join('')+'</div><button id="pickerNew" class="secondary">'+symbol('plus')+'New character</button>');
- modalEl.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>choosePerson(b.dataset.who));
- $('pickerNew').onclick=()=>edit('people')
+ modalEl.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>choosePerson(b.dataset.who,only));
+ $('pickerNew').onclick=()=>edit('people',undefined,only)
 }
 function select(g,id){
  options[g]=id;
@@ -293,7 +301,7 @@ function inspect(file,kind){
    el.src=url
  })
 }
-function edit(g,item){
+function edit(g,item,only=false){
  const profile=g==='people',what=names[g].toLowerCase();
  let selected=(item?.files||[]).map((f,i)=>({file:f,role:roleOf(item,i),enabled:!profile||!disabled(item,i)})),pending=0;
  dialog((item?'Edit ':'New ')+what,'<label>Name<input id="labName" maxlength="65" placeholder="'+(profile?'Character name':'Name this '+what)+'"></label>'+
@@ -373,7 +381,7 @@ function edit(g,item){
      for(const f of item?.files||[])if(remove||!entry.files.includes(f))revoke(f);
      if(profile){
        delete options.excluded[entry.id];
-       choosePerson(remove?'keep':entry.id);
+       choosePerson(remove?'keep':entry.id,only);
      }else{
        modalEl.close();select(g,remove?'keep':entry.id)
      }
@@ -389,14 +397,33 @@ function drawSources(){
  $('vSource')?.remove();
  showReuse();
  const media=files(),index=current(),focus=media[index],area=$('labSourceArea'),q=$('labQueue'),isVideo=options.kind==='video';
+ const previous=area.querySelector('video');
+ if(previous){
+   previous.pause();
+   if(previous.poster)URL.revokeObjectURL(previous.poster)
+ }
+ if(waitingFile()){
+   area.replaceChildren();q.replaceChildren();
+   window.StudioShare.showSource(null,linked);return
+ }
  if(!focus){
    area.innerHTML='<button class="labDrop"><i>'+symbol(isVideo?'clapperboard':'images')+'</i><strong>Drop '+(isVideo?'videos':'photos')+' here or <b>browse</b></strong><small>'+(isVideo?'MP4 or MOV':'JPG, PNG or WebP')+' · One or multiple files</small></button>';
    area.firstChild.onclick=()=>$('labFiles').click();
-   q.replaceChildren();return
+   q.replaceChildren();window.StudioShare?.showSource(null);return
  }
- area.innerHTML='<div class="sourcePreview">'+(isVideo?'<video controls muted playsinline preload="metadata" src="'+thumb(focus.file)+'"></video>':'<img alt="Source preview" src="'+thumb(focus.file)+'">')+
+ const preview=thumb(focus.file);
+ area.innerHTML='<div class="sourcePreview">'+(isVideo?'<video controls muted playsinline preload="'+(focus.shared?'auto':'metadata')+'" src="'+preview+(focus.shared?'#t=0.01':'')+'"></video>':'<img alt="Source preview" src="'+preview+'">')+
  '</div><div class="sourceName"><span title="'+escAttr(focus.file.name)+'">'+esc(focus.file.name)+'</span><small>'+(isVideo?focus.seconds.toFixed(1)+'s · ':'')+focus.width+' × '+focus.height+'</small><button aria-label="Remove source">'+symbol('x')+'</button></div>';
+ if(isVideo&&focus.shared){
+   const video=area.querySelector('video');
+   video.muted=true;video.playsInline=true;
+   window.ClipAnalysis?.poster?.(focus.file)?.then(blob=>{
+     if(blob&&video.isConnected)video.poster=URL.createObjectURL(blob)
+   })
+ }
  area.querySelector('button').onclick=()=>{revoke(focus.file);media.splice(index,1);active[options.kind]=Math.max(0,Math.min(index,media.length-1));drawSources();updateTake()};
+ window.StudioShare?.showSource(focus);
+ if(focus.shared&&$('vSource'))stopSource=StudioVision.source($('vSource'),focus,summary);
  if(!isVideo){
    area.insertAdjacentHTML('afterend','<div class="vRow" id="vSource"></div>');
    stopSource=StudioVision.source($('vSource'),focus,summary)
@@ -409,20 +436,41 @@ function drawSources(){
  const button=q.querySelector('[aria-pressed=true]');
  if(button)button.parentElement.scrollLeft=button.offsetLeft-4
 }
-async function ingest(input,analyzeNew=true){
+async function ingest(input,analyzeNew=true,shared,signal){
  if(!input.length||loading||creating)return;
  const k=/\.(mp4|mov)$/i.test(input[0].name)?'video':'image';
  if(input.some(f=>!(k==='video'?/\.(mp4|mov)$/i:/\.(jpg|jpeg|png|webp)$/i).test(f.name)))return notify('Add video clips and photos in separate batches.');
  if(options.kind!==k){options.kind=k;paint()}
  loading=true;
- const dest=files(),errors=[];
+ const dest=queue[k],errors=[];
  try{
    for(const [i,f] of input.entries()){
      $('labSummary').textContent='Reading file '+(i+1)+' of '+input.length+'…';
      if(dest.some(t=>t.file.name===f.name&&t.file.size===f.size&&t.file.lastModified===f.lastModified)){errors.push(f.name+' is already in this batch.');continue}
      try{
        const entry=await inspect(f,k);
+       if(signal?.aborted)return;
        dest.push(entry);
+       if(k==='video'&&linked){linked=null;active.video=dest.length-1}
+       if(shared&&k==='video'){
+         active.video=dest.length-1;
+         // A staged link only supplies local video and timing data. Keep
+         // the user's existing choices even when this is the first clip.
+         entry.shared=shared.stageOnly===true?{...shared,visual:false}:shared;
+         if(dest.length===1&&shared.stageOnly!==true){
+           // A new share starts as a character-only draft. Preserve active
+           // batches and never choose an arbitrary person in a multi-user library.
+           if(!person()&&db.people.length===1)options.who=db.people[0].id;
+           options.scene='keep';options.outfit='keep';options.rotate=false;
+           options.motion='subtle';$('labCount').value='1';
+           direction();renderPerson();renderGallery('outfit');
+         }
+         if(entry.shared.visual)StudioVision.analyze(f,'motion','normal','',true,()=>dest.includes(entry)).then(text=>{
+           if(!dest.includes(entry))return;
+           if(text&&!entry.touched)entry.notes=text;
+           summary()
+         })
+       }
        if(k==='image'&&analyzeNew)StudioVision.analyze(f,'source','normal','',true,()=>dest.includes(entry)).then(text=>{
          if(!dest.includes(entry))return;
          if(text&&!entry.touched)entry.notes=text;
@@ -450,15 +498,19 @@ function plan(i){
  scene.variation=options.sceneMode;
  const source=files()[Math.floor(i/repetitions())];
  const images=[...identity,...outfit.files,...scene.files];
- const text=outfit.mode==='missing'?'':CharacterPrompt.compose({name:person()?.name,identity:person()?.text,faceCount:identity.length,roles:roles(),outfit,scene,
-   motion:options.motion,camera:options.camera?'locked':'follow',variation:i+runOffset,notes:[source?.notes,$('labNotes').value].filter(Boolean).join('\n'),
-   sourceKind:options.kind,limit:c?ReferenceLabels.promptLimit(c.spec,c.mode):2000});
+ const limit=c?ReferenceLabels.promptLimit(c.spec,c.mode):2000;
+ const compose=timing=>outfit.mode==='missing'?'':CharacterPrompt.compose({name:person()?.name,identity:person()?.text,faceCount:identity.length,roles:roles(),outfit,scene,
+   motion:options.motion,camera:options.camera?'locked':'follow',variation:i+runOffset,notes:[source?.notes,timing,$('labNotes').value].filter(Boolean).join('\n'),
+   sourceKind:options.kind,limit});
+ const timing=source?.shared?.scan?.direction;
+ let text=compose(timing);
+ if(timing&&text.length>limit)text=compose('');
  return {outfit,scene,identity,images,text,source}
 }
 function summary(){
  prefsSave();
  const total=files().length*repetitions(),t=plan(current()*repetitions()),video=options.kind==='video';
- $('labSummary').innerHTML='<strong>'+ (total?total+' '+(video?'video':'photo')+(total===1?'':'s'):'Add a source '+(video?'video':'photo'))+'</strong><span>'+
+ $('labSummary').innerHTML='<strong>'+ (waitingFile()?'Link received':total?total+' '+(video?'video':'photo')+(total===1?'':'s'):'Add a source '+(video?'video':'photo'))+'</strong><span>'+
  esc((person()?.name||sourceName())+'  ·  '+t.outfit.name+'  ·  '+t.scene.name)+'</span>';
  $('labBuild').innerHTML=(total>1?'Review '+total+' drafts':'Open in Playground')+symbol('arrow-right');
  $('labPrompt').disabled=t.outfit.mode==='missing';
@@ -467,7 +519,7 @@ function summary(){
 function prepare(i){
  const info=plan(i);
  if(!info.source)throw Error('Choose a source file.');
- if(info.source.kind==='image'&&StudioVision.result(info.source.file,'source').busy)throw Error('Analysis is still running. Wait for the description or remove the image.');
+ if((info.source.kind==='image'||info.source.shared)&&StudioVision.result(info.source.file,info.source.shared?'motion':'source').busy)throw Error('Analysis is still running. Wait for the description or remove the image.');
  if(info.outfit.mode==='missing')throw Error('Outfit unavailable. Select another outfit or Keep original.');
  if(!person()&&options.who!=='keep')throw Error('Choose a character or explicitly select Original person.');
  for(const item of [info.outfit,info.scene])if(item.mode==='text'&&!item.text.trim())throw Error('Add a description or choose a gallery option for '+item.name.toLowerCase()+'.');
@@ -551,6 +603,53 @@ async function start(){
  try{
    store=await CharacterLibrary.open(draft.library);db=store.data;
    build();paint();nextBtn();
+   window.StudioShare?.attach({
+     busy:()=>!!(loading||creating||busy||modalEl.open),
+     queued:()=>queue.video.length,
+     contains:id=>!!id&&queue.video.some(s=>s.shared?.id===id),
+     hasLink:ticket=>!!ticket&&linked?.ticket===ticket,
+     link:info=>{
+       linked=info;options.kind='video';showLab(true);paint();
+       $('labSourceArea').scrollIntoView({block:'start'})
+     },
+     unlink:()=>{linked=null;paint()},
+     active:()=>document.body.classList.contains('labActive'),
+     async add(file,details,signal){
+       if(signal?.aborted||loading||creating||busy||modalEl.open)return false;
+       showLab(true);
+       const existing=details.id?queue.video.findIndex(s=>s.shared?.id===details.id):-1;
+       if(existing>=0){
+         linked=null;
+         active.video=existing;
+         options.kind='video';paint()
+       }else{
+         await ingest([file],false,details,signal);
+         if(!queue.video.some(s=>s.file===file))return false
+       }
+       // Wait for the import dialog to release focus. On small screens,
+       // keep the preview and character/background choices above the dock.
+       if(details.stageOnly===true){
+         const area=$('labSourceArea'),video=area.querySelector('video');
+         requestAnimationFrame(()=>{
+           if(signal?.aborted||document.hidden||!document.body.classList.contains('labActive')||!video?.isConnected)return;
+           if(window.matchMedia?.('(max-width: 945px)').matches)area.scrollIntoView({block:'start'});
+           // Try once on a fresh import. Respect reduced motion and leave
+           // the poster and native controls available if playback is blocked.
+           if(existing<0&&video.muted&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+             video.play().catch(()=>{})
+         })
+       }
+       return true
+     },
+     choose:()=>pickPerson(),
+     outfit:()=>{$('outfitGroup').scrollIntoView({block:'center'});$('outfitCards').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})},
+     background:()=>{$('sceneGroup').scrollIntoView({block:'center'});$('sceneCards').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})},
+     keep:()=>{
+       if(!person())return pickPerson(true);
+       select('outfit','keep');select('scene','keep')
+     },
+     summary
+   });
    if(new URLSearchParams(location.search).has('playground'))showLab(false)
  }catch(e){
    root.innerHTML='<div class="labLoading">Could not open the character library. '+esc(e.message)+'<button class="secondary">Retry</button></div>';

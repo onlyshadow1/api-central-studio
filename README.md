@@ -15,6 +15,8 @@ The app is unsigned. Check the release checksum before running it. The source ZI
 
 ## Build a take
 
+In this source build, **Import link** accepts public Instagram Reels and Pinterest video Pins. Use **iPhone shortcut** for the [one-time Share Sheet setup](docs/Share.md).
+
 - Drop a clip or photo in **Character Lab**. Add a character, then label each reference **Face**, **Body** or **Both**. Select **Original person** to keep the source subject.
 - Choose an outfit or add a new one. For similar outfits, describe the distinguishing garment, cut, length and trim. Character references guide anatomy. The selected outfit guides clothing.
 - Add a background or choose **Keep original**. For a new setting, choose a scene mode. Rotate cycles through saved backgrounds in a batch.
@@ -32,7 +34,7 @@ These are instructions to the generator. Models can still change clothing, anato
 
 Open **Reference AI** and choose OpenAI, Claude or a compatible vision provider. Configure the vision model and API key. The key can be separate from the generation provider. The OpenAI option can reuse a connected Playground OpenAI key.
 
-Automatic analysis starts **off**. When enabled, each new local reference photo can incur a separate vision charge, including photos added by a paired phone. Studio sends a reduced preview and optional notes to the selected provider. You can also analyze manually, edit a description, or just type your own. Review the proposed text before generating. A video file does not trigger image analysis. Changing a scene mode changes the prompt locally.
+Automatic analysis starts **off**. When enabled, each new local reference photo can incur a separate vision charge, including photos added by a paired phone. Studio sends a reduced preview and optional notes to the selected provider. You can also analyze manually, edit a description, or just type your own. Review the proposed text before generating. Shared videos have a separate opt-in to describe six frames. Changing a scene mode changes the prompt locally.
 
 To give an AI client access to the analysis and scene tools, follow [Connect a local MCP client](docs/MCP.md). The browser can use a direct vision API even when no chat client is running.
 

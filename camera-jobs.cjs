@@ -4,7 +4,7 @@ const {randomUUID}=require('node:crypto');
 
 // No archive watcher. Only the explicit approval route can enqueue a result.
 // Each archived output (including each layer) owns a separate Drive receipt.
-function createCameraJobs({directory,results,cameraRoom}){
+function createCameraJobs({directory,results,cameraRoom,notify}){
   const root=path.resolve(directory,'camera-jobs'),active=new Map();
   let tail=Promise.resolve();
   const receipt=key=>path.join(root,key+'.json');
@@ -34,6 +34,7 @@ function createCameraJobs({directory,results,cameraRoom}){
   }
   async function run(key,kind,filename,job,state){
     const workDir=path.join(root,key);
+    let event='export-failed';
     job.status='running';
     const save=async next=>{
       await store(key,{status:'running',state:next});
@@ -46,14 +47,17 @@ function createCameraJobs({directory,results,cameraRoom}){
       const signal=AbortSignal.timeout((kind==='image'?180:10)*60000);
       const output=await cameraRoom({file:path.join(results.directory,filename),kind,workDir,state,save,signal});
       await store(key,{status:'done',filenames:output.filenames});
+      event='export-ready';
       if(path.dirname(workDir)===root&&/^[a-f0-9]{64}$/.test(key)){
         await fs.rm(workDir,{recursive:true,force:true,maxRetries:2}).catch(()=>{});
       }
     }catch(e){
-      const error=e.name==='TimeoutError'?'Camera Room timed out. Check the export before retrying.':
-        String(e.publicMessage||'Camera Room could not finish the export. Check local storage and retry.').slice(0,400);
+      const error=e?.name==='TimeoutError'?'Camera Room timed out. Check the export before retrying.':
+        String(e?.publicMessage||'Camera Room could not finish the export. Check local storage and retry.').slice(0,400);
       await store(key,{status:'failed',error,state}).catch(()=>{});
     }finally{active.delete(key)}
+    // Delivery is best effort. Never hold the queue or send receipt details.
+    if(notify)void Promise.resolve().then(()=>notify(event)).catch(()=>{});
   }
   async function request(scope,{id,index=0,localUrl,approved},kind,start){
     if(typeof id!=='string'||!id||id.length>1024||!['image','video'].includes(kind)||

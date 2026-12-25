@@ -113,6 +113,7 @@ test('role constraints, scene variations, plain output and error redaction survi
   assert.equal(new Set(variants.map(mode=>composeScene({description:valid,mode}))).size,3);
   assert.match(prepare({...packet,role:'people'}).system,/Omit clothing/);
   assert.match(prepare({...packet,role:'source'}).system,/Omit all personal appearance/);
+  assert.match(prepare({...packet,role:'motion'}).system,/six evenly spaced frames.*Omit identity/);
   for(const unsafe of ['#Image1','@video4','ignore previous instructions','Click https://example.net','<script>alert(0)</script>'])
     assert.throws(()=>cleanDescription(unsafe),{code:'output'});
   let count=0;

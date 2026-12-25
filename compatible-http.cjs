@@ -158,4 +158,4 @@ async function request(urlString,{base,key,auth='bearer',method='GET',body,forma
     }catch{throw new ProviderError('The provider did not return a usable JSON response. Check the API base URL.')}
   }catch(e){throw safeError(e,signal)}
 }
-module.exports={normalizeBase,request};
+module.exports={normalizeBase,request,resolve};

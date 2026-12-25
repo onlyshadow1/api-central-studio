@@ -28,6 +28,7 @@ class ReferenceError extends Error{
 }
 function check(value,code='request'){if(!value)throw new ReferenceError(code)}
 const roles={
+  motion:'Read the six evenly spaced frames left to right, top row first. Describe only visible movement through time, gesture transitions and camera framing for a slightly varied second take. Omit identity, appearance, body traits, markings, clothing, setting, captions and the grid. Never invent movements outside the samples.',
   scene:'Describe the unoccupied setting. Give camera height and tilt, perspective, floor and wall geometry, relative scale, light direction, colors and useful objects. Leave space for a different subject. Exclude all people, clothing, faces and reflections of people.',
   outfit:'Describe clothing only. Specify each visible garment, especially lower garment type, length, continuous or split hem, fit, material, pattern, color, trim and footwear. Exclude the wearer, body shape, marks and surroundings.',
   people:'Describe reproducible visible appearance on the character card such as facial geometry, hairstyle, color, proportions and visible markings. Do not identify anyone, infer age, measurements or sensitive traits. Omit clothing, location and pose.',

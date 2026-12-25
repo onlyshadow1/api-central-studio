@@ -67,7 +67,7 @@ async function main(){
     fs.mkdirSync(studio);
     for(const file of [
       'Start API Central Studio.cmd','Stop API Central Studio.cmd','Pair iPhone.cmd',
-      'package.json','package-lock.json','README.md','docs/MCP.md','THIRD_PARTY.md',
+      'package.json','package-lock.json','README.md','docs/MCP.md','docs/Share.md','THIRD_PARTY.md',
       'apipod-catalog.json','gengen-models.json','gengen-rates.json','sogni-catalog.json','wan-pricing.json'
     ])copy(studio,file);
     for(const file of ['LICENSE','LICENSE.md','API Central.ico'])
@@ -75,7 +75,7 @@ async function main(){
     for(const file of fs.readdirSync(root))
       if(/^[a-z][a-z0-9-]+\.cjs$/.test(file)&&file!=='test.cjs')copy(studio,file);
     for(const file of fs.readdirSync(path.join(root,'public')))
-      if(/^(?:[\w.-]+\.(?:html|js|css|svg|ttf)|scene\d\.jpg|[\w-]+-license\.txt)$/.test(file))copy(studio,'public/'+file);
+      if(/^(?:[\w.-]+\.(?:html|js|css|svg|ttf)|studio\.webmanifest|studio-(?:180|192|512)\.png|scene\d\.jpg|[\w-]+-license\.txt)$/.test(file))copy(studio,'public/'+file);
     await runtime(path.join(studio,'runtime'));
     install(studio);
     const node=path.join(studio,'runtime','node.exe');

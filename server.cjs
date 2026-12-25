@@ -20,17 +20,27 @@ async function read(req,cap){
  for await(const b of req){size+=b.length;if(size>cap)throw Error('File exceeds the upload limit.');chunks.push(b)}
  return Buffer.concat(chunks);
 }
-const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.jpg':'image/jpeg','.ttf':'font/ttf','.txt':'text/plain','.svg':'image/svg+xml'};
+const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.jpg':'image/jpeg','.ttf':'font/ttf','.txt':'text/plain','.svg':'image/svg+xml','.webmanifest':'application/manifest+json','.png':'image/png'};
+
+// Capture only the identifiers and original account needed to check this task.
+function monitorFields(account,model,key){
+ const p=account.provider;
+ return {provider:p.id,model,current:()=>account.key===key,
+   poll:async id=>taskResult(await p.poll(model,id,key),id)};
+}
 
 // Generation requests select a registered adapter, never an arbitrary destination.
-function createServer({adapters={},providers,cameraRoom,customRequest,referenceRequest,origin=lab.origin,
- directory=lab.dataDirectory}={}){
+function createServer({adapters={},providers,cameraRoom,customRequest,referenceRequest,resolveVideo,origin=lab.origin,
+ directory=lab.dataDirectory,phoneStore=null}={}){
  const results=new ResultArchive(path.join(directory,'results'));
- const phone=require('./lab-phone.cjs').createPhoneService();
+ const alerts=phoneStore?require('./phone-alerts.cjs').createPhoneAlerts({directory,crypt,audience:()=>phone.audience()}):null;
+ const phone=require('./lab-phone.cjs').createPhoneService({store:phoneStore,alerts});
+ const events=require('./studio-events.cjs').createStudioEvents({enabled:()=>alerts?.enabled(),notify:alerts?.notify});
  const sharedLibrary=require('./lab-library.cjs').createLibrary(directory,read);
+ const shareInbox=require('./share-inbox.cjs').createInbox({directory,notify:alerts?.notify,resolveVideo:resolveVideo||require('./share-video.cjs').resolveVideo});
  // Each archived result and export receipt belongs to the lab. Only an
  // explicitly confirmed export can write to the real READY and Drive folders.
- const cameraJobs=require('./camera-jobs.cjs').createCameraJobs({directory,results,cameraRoom});
+ const cameraJobs=require('./camera-jobs.cjs').createCameraJobs({directory,results,cameraRoom,notify:alerts?.notify});
  results.inUse=cameraJobs.active;
  providers ??= [require('./apipod.cjs'),gengen,require('./wanapi.cjs'),require('./sogni.cjs'),require('./openai.cjs').createOpenAI(results)];
  providers=[...providers];
@@ -79,9 +89,12 @@ async function handle(req,res){
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-studio']!=='1')return res.writeHead(403).end();
  res.setHeader('Content-Type','application/json');
  if(route==='/reference-ai')return vision.handle(req,res,read);
+ if(route==='/share-video')return shareInbox(req,res,read);
+ if(req.url==='/share-file')return shareInbox.upload(req,res,read);
  if(route==='/lab-phone'){
    if(origin!==lab.origin)return res.writeHead(403).end();
    const action=JSON.parse((await read(req,1024)).toString()).action;
+   if(!['status','enable','pair','remember','disable'].includes(action))return res.writeHead(400).end();
    const info=await phone.control(action);
    if(info.pairUrl){
      const qr=require('qrcode-generator')(0,'M');
@@ -222,7 +235,7 @@ async function handle(req,res){
  }
  if(!k)throw Error('Connect your '+p.name+' API key first.');
  if(route==='/balance')return send(await p.balance(k));
- if(route==='/status')return send(taskResult(await p.poll(input.model,input.id,k),input.id));
+ if(route==='/status')return send(await events.status({...monitorFields(account,input.model,k),id:input.id}));
  if(route==='/validate'){
    buildRequest(p,spec,input);
    if(p.id==='sogni'&&spec?.premiumOnly){
@@ -241,7 +254,9 @@ async function handle(req,res){
    }else if(!Number.isFinite(estimate.usd)||estimate.usd!==input.estimate||estimate.offline)throw Error('Price changed or unavailable. Refresh the price before generating.');
    // The client sends one project at a time after validating the entire batch.
    if(p.id==='sogni'&&spec?.premiumOnly)checkPremium(estimate.credits/(input.outputs??1),await p.balance(k));
-   return send(taskResult(await p.generate(input.model,request,k)));
+   const task=taskResult(await p.generate(input.model,request,k));
+   events.generated({...monitorFields(account,input.model,k),task});
+   return send(task);
  }
  throw Error('Unknown request.');
 }
@@ -254,7 +269,9 @@ async function handle(req,res){
    if(!res.headersSent)res.writeHead(400,{'Content-Type':'application/json'});
    res.end(JSON.stringify({error:message.slice(0,700)}));
  }));
+ if(phoneStore)server.once('listening',phone.restore);
  server.once('close',phone.close);
+ server.once('close',events.close);
  return server;
 }
 function checkPremium(cost,funds){
@@ -262,7 +279,9 @@ function checkPremium(cost,funds){
  const needed=Number((cost-funds.spark).toFixed(8));
  if(needed>0)throw Error('This request needs up to '+Number(cost.toFixed(8))+' Premium Spark. You have '+funds.spark+' Premium Spark and need '+needed+' more. Regular Spark cannot cover the difference.')
 }
-const server=createServer({directory:require.main===module?lab.prepareLab():lab.dataDirectory,adapters:require.main===module?{
+const server=createServer({directory:require.main===module?lab.prepareLab():lab.dataDirectory,
+ phoneStore:require.main===module?require('./phone-store.cjs').createPhoneStore(lab.dataDirectory):null,
+ adapters:require.main===module?{
  apipod:require('./apipod-sync.cjs'),gengen:require('./gengen-sync.cjs'),wanapi:require('./wanapi-sync.cjs'),sogni:require('./sogni-sync.cjs')
 }:{}});
 if(require.main===module)server.listen(lab.port,'127.0.0.1',()=>console.log('Character Lab '+lab.origin));

@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "API Central Studio",
+  "short_name": "Studio",
+  "start_url": "/",
+  "display": "standalone",
+  "scope": "/",
+  "background_color": "#09090d",
+  "theme_color": "#09090d",
+  "icons": [
+    { "src": "/studio-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/studio-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}
