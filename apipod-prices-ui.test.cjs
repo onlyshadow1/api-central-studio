@@ -10,14 +10,16 @@ function setup(){
  const $=id=>nodes[id]??={hidden:true,querySelector(){return {}}};
  const request={provider:'apipod',model:'wan3.0-spicy-r2v',outputs:2,duration:10,resolution:'1080P',options:{generateAudio:true}};
  const ctx=vm.createContext({
-   $,MediaCatalog:require('./public/catalog.js'),model:{name:'Wan',output:'video'},provider:{id:'apipod',name:'APIPod'},revision:0,priceTimer:null,price:null,
+   $,all:()=>[],MediaCatalog:require('./public/catalog.js'),ReferenceLabels:require('./public/reference-labels.js'),
+   model:{name:'Wan',id:request.model,output:'video',nativeTags:true,modes:[{id:'r2v',roles:[{id:'referenceVideos',kind:'video',max:1}]}]},
+   provider:{id:'apipod',name:'APIPod'},revision:0,priceTimer:null,price:null,
    connected:true,busy:false,historyItems:[],crypto,clearTimeout,quote,
    refs:[{kind:'video',role:'referenceVideos',seconds:10,url:'https://example.org/v.mp4'}],formats:{video:true},
    input:()=>structuredClone({...request,refs:ctx.refs}),captureEditor:()=>({settings:request}),
    async post(route,data){
      calls.push({route,data});
      if(route==='quote')return ctx.quote;
-     if(route==='validate')return {};
+     if(route==='validate')return ctx.validation??{ok:true,labels:[ctx.provider.id==='apipod'?'@Video1':'Video 1']};
      if(route==='generate')return {state:'running',id:'task-'+calls.length,costUsd:99};
      throw Error('Unexpected '+route)
    },
@@ -47,6 +49,16 @@ test('APIPod displays the duration breakdown, validates the reviewed total and s
  for(const job of saved){
    assert.equal(job.estimatedUsd,4.8);assert.equal(job.costUsd,undefined);
    assert.match(ctx.jobCost(job),/Estimated \$4\.80.*pending/);
+ }
+});
+test('missing or mismatched provider labels stop review before any upload or charge',async()=>{
+ for(const validation of [{},{ok:true,labels:[]},{ok:true,labels:['@Image1']},{ok:true,labels:['@Video2']}]){
+   const {ctx,calls,dialogs,notices,review}=setup();
+   ctx.validation=validation;
+   await ctx.estimate();await review();
+   assert.deepEqual(calls.map(x=>x.route),['quote','validate']);
+   assert.equal(dialogs.length,0);
+   assert.equal(notices.at(-1),'Could not verify the reference order.')
  }
 });
 test('recent comparable receipts use clip lengths and per-request settings without changing the live price',async()=>{

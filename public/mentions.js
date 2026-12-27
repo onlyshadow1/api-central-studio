@@ -2,7 +2,7 @@
 function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  const wrap=document.createElement('div'), mirror=document.createElement('div');
  const menu=document.createElement('div'), hint=document.createElement('div');
- wrap.className='mention-wrap'; mirror.className='mention-mirror';mirror.setAttribute('aria-hidden','true');
+ wrap.className='mention-wrap'; mirror.className='mention-mirror';mirror.translate=false;mirror.setAttribute('aria-hidden','true');
  menu.id='mention-menu';menu.setAttribute('role','listbox');menu.setAttribute('aria-label','References');
  hint.className='mention-hint';hint.setAttribute('aria-hidden','true');
  p.before(wrap);wrap.append(mirror,p);document.body.append(menu,hint);
@@ -10,7 +10,8 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  menu.hidden=hint.hidden=true;
  let active=0,matches=[],range=null,composing=false,missing='',lastHover=null;
  const marks=[],highlights={};
- if(globalThis.CSS?.highlights)for(const kind of ['image','video','audio','missing']){
+ const native=!!globalThis.CSS?.highlights&&typeof Highlight==='function';
+ if(native)for(const kind of ['image','video','audio','missing']){
    highlights[kind]=new Highlight();
    CSS.highlights.set('ref-'+kind,highlights[kind])
  }
@@ -18,8 +19,25 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  function find(list,kind,n){return list.filter(r=>r.kind===kind)[n-1]}
  function closeMenu(){menu.hidden=true;range=null;p.removeAttribute('aria-activedescendant')}
  function hideHint(){hint.hidden=true;lastHover=null;hint.replaceChildren()}
+ // Older WebKit versions still need visible marks. Position the backgrounds
+ // from the same text ranges, without introducing inline line-break changes.
+ let fallback;
+ if(!native){
+   fallback=document.createElement('div');fallback.className='mention-backgrounds';
+   fallback.setAttribute('aria-hidden','true');wrap.append(fallback)
+ }
  function sync(){
-   mirror.scrollTop=p.scrollTop;mirror.scrollLeft=p.scrollLeft
+   mirror.scrollTop=p.scrollTop;mirror.scrollLeft=p.scrollLeft;
+   if(!fallback)return;
+   const box=mirror.getBoundingClientRect(),parts=[];
+   for(const {span,ref} of marks)for(const rect of span.getClientRects()){
+     if(rect.bottom<box.top||rect.top>box.bottom)continue;
+     const bg=document.createElement('i');bg.className=ref?.kind||'missing';
+     Object.assign(bg.style,{left:(rect.left-box.left)+'px',top:(rect.top-box.top)+'px',
+       width:rect.width+'px',height:rect.height+'px'});
+     parts.push(bg)
+   }
+   fallback.replaceChildren(...parts)
  }
  function textRange(start,end){
    const r=document.createRange();
@@ -47,8 +65,9 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  function preview(r){
    const el=document.createElement('span');el.className='mention-media '+r.kind;
    if(r.preview&&r.kind!=='audio'){
-     const child=document.createElement(r.kind==='image'?'img':'video');child.src=r.preview;
-     if(r.kind==='video'){child.muted=true;child.preload='metadata';child.playsInline=true}else child.alt='';
+     const child=document.createElement(r.kind==='image'?'img':'video');
+     if(r.kind==='video'){child.muted=true;child.preload='metadata';child.playsInline=true}else{child.alt='';child.referrerPolicy='no-referrer'}
+     child.src=ReferenceDisplay.previewURL(r);
      el.append(child)
    }else el.textContent=r.kind==='video'?'▶':r.kind==='image'?'▧':'♫';
    return el
@@ -60,9 +79,11 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  }
  function decodeName(url){try{const u=new URL(url);return decodeURIComponent(u.pathname.split('/').pop())||u.hostname}catch{return 'URL'}}
  function position(el,box){
-   const up=box.bottom+el.offsetHeight+10>innerHeight&&box.top>innerHeight-box.bottom;
-   el.style.left=Math.max(8,Math.min(box.left,innerWidth-el.offsetWidth-10))+'px';
-   el.style.top=Math.max(6,up?box.top-el.offsetHeight-6:box.bottom+6)+'px'
+   const view=window.visualViewport,top=view?.offsetTop||0,left=view?.offsetLeft||0;
+   const bottom=top+(view?.height||innerHeight),right=left+(view?.width||innerWidth);
+   const up=box.bottom+el.offsetHeight+10>bottom&&box.top-top>bottom-box.bottom;
+   el.style.left=Math.max(left+8,Math.min(box.left,right-el.offsetWidth-10))+'px';
+   el.style.top=Math.max(top+6,Math.min(bottom-el.offsetHeight-6,up?box.top-el.offsetHeight-6:box.bottom+6))+'px'
  }
  function highlight(){
    Array.from(menu.children).forEach((el,i)=>el.setAttribute('aria-selected',String(i===active)));
@@ -86,7 +107,7 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
    if(!matches.length){const note=document.createElement('p');note.textContent='Add a reference above to tag it here.';menu.append(note)}
    matches.forEach((r,i)=>{
      const b=document.createElement('button');b.type='button';b.tabIndex=-1;b.id='mention-option-'+i;b.setAttribute('role','option');b.className=r.kind;
-     b.append(...describe(r));b.onmousedown=e=>e.preventDefault();b.onclick=()=>insert(r,part);
+     b.append(...describe(r));b.onpointerdown=b.onmousedown=e=>e.preventDefault();b.onclick=()=>insert(r,part);
      menu.append(b)
    });
    const box=textRange(part.start,part.start+1).getBoundingClientRect();
@@ -126,14 +147,16 @@ function attachMentions(p, getMedia, isEnabled, label, refreshCount) {
  p.addEventListener('blur',()=>{closeMenu();hideHint()});
  p.addEventListener('scroll',()=>{sync();hideHint()});
  p.addEventListener('pointerleave',hideHint);
- p.addEventListener('pointermove',e=>{
+ function inspect(e){
    if(!menu.hidden||e.buttons)return;
    const mark=marks.find(m=>Array.from(m.span.getClientRects()).some(b=>e.clientX>=b.left&&e.clientX<=b.right&&e.clientY>=b.top&&e.clientY<=b.bottom));
    if(!mark)return hideHint();if(mark===lastHover)return;lastHover=mark;
    if(mark.ref){hint.className='mention-hint '+mark.ref.kind;hint.replaceChildren(...describe(mark.ref))}
    else{hint.className='mention-hint missing';hint.textContent=(mark.held?'Saved but unavailable in this mode · ':'Missing reference · ')+mark.token}
    hint.hidden=false;position(hint,mark.span.getBoundingClientRect())
- });
+ }
+ p.addEventListener('pointermove',inspect);
+ p.addEventListener('click',inspect);
  window.addEventListener('resize',()=>{closeMenu();hideHint();sync()});
  window.addEventListener('scroll',()=>{closeMenu();hideHint()});
  new ResizeObserver(sync).observe(p);

@@ -144,7 +144,7 @@ function renderCatalog(){
  $('checkModels').hidden=provider.id==='openai';
  const check=checks.find(c=>c.id===provider.id)??(provider.custom?.checkedAt?{checked:provider.custom.checkedAt}:null);
  $('checkModels').disabled=checking;
- $('catalogState').textContent=provider.custom?.manualOnly?'Manual models':checking?'Checking models…':check?.source==='live'?'Up to date':check?.source==='memory'?'Updated · not saved':'Using saved list';
+ $('catalogState').textContent=provider.custom?.manualOnly?'Manual models':checking?'Checking models…':check?.source==='live'?'Up to date':check?.source==='partial'?'Some models could not be updated':check?.source==='memory'?'Updated · not saved':'Using saved list';
  $('checkModels').title=provider.custom?.manualOnly?'Manage manual models':(check?.checked?'Last checked '+new Date(check.checked).toLocaleString()+' · ':'')+'Check for new models';
  MediaCatalog.populate($('model'),provider.models,provider.models.some(m=>m.id===model?.id)?model.id:provider.models[0].id,provider.id);showNewModel()
 }
@@ -365,7 +365,7 @@ $('browseModels').onclick=()=>{
  const render=()=>{
    const groups=MediaCatalog.groups(provider.models,provider.id);
    const items=groups.flatMap(g=>g.items);
-   const q=$('modelSearch').value.trim().toLowerCase().split(/\s+/);
+   const q=$('modelSearch').value;
    const matches=(x,k)=>k==='all'||(k==='switch'?x.modes.some(m=>MediaCatalog.supportsLowModeration(x,m)):k==='new'?MediaCatalog.isNew(x):k==='coreml'?x.legacyCoreML:k==='other'?!x.legacyCoreML:MediaCatalog.policies[k]?MediaCatalog.policy(x,provider.id)===k:x.output===k);
    const kinds=['all','new','open','switch','standard',...(provider.id==='sogni'?['other','coreml']:['image','video'])];
    const labels={all:'All',new:'NEW',other:'Non-Core ML',coreml:'Core ML',open:provider.id==='sogni'?'Uncensored':'Spicy',switch:'Filter switch',standard:'Standard'};
@@ -373,7 +373,7 @@ $('browseModels').onclick=()=>{
    all('[data-kind]').forEach(b=>b.onclick=()=>{filter=b.dataset.kind;render()});
    $('modelList').innerHTML=groups.map(group=>{
      const rows=group.items.map((x,i)=>{
-       if(!matches(x,filter)||!q.every(word=>(x.name+' '+x.id+' '+(x.alias||'')).toLowerCase().includes(word)))return '';
+       if(!matches(x,filter)||!MediaCatalog.matchesSearch(x,q))return '';
        return '<button class="service" data-model="'+esc(x.id)+'" aria-pressed="'+(x.id===model.id)+'"><span class="position">#'+(i+1)+'</span><span><b>'+esc(x.name)+(MediaCatalog.isNew(x)?' <strong class="newBadge">NEW</strong>':'')+'</b><small>'+esc(x.id)+'</small></span></button>'
      }).join('');
      return rows?'<h3>'+esc(group.label)+'</h3>'+rows:''
@@ -423,6 +423,7 @@ function mediaRefs(active){
 function count(){
  const p=$('prompt'),counter=$('counter'),max=ReferenceLabels.promptLimit(model,mode)||0;
  draft.save();repairControls();mentions.paint();
+ globalThis.studioVideoShots?.render();
  let length=p.value.length,resolved=true;
  if(max){
    const active=refs.filter(r=>!r.empty);
@@ -544,6 +545,7 @@ async function estimate(){
 }
 $('cost').onclick=()=>{modal($('estimateLabel').textContent,'<h2>'+esc($('price').textContent)+'</h2><p>'+esc($('cost').title)+'</p><p>'+esc(provider.name)+' sets the final charge.'+(provider.custom?'':provider.id==='openai'?' <a href="https://developers.openai.com/api/docs/guides/image-generation#calculating-costs" target="_blank" rel="noreferrer">OpenAI pricing ↗</a>':provider.id==='gengen'?' Estimates use 40 credits per dollar.':provider.id==='sogni'?' <a href="https://docs.sogni.ai/models/" target="_blank" rel="noreferrer">Sogni pricing ↗</a>':provider.id==='apipod'?' <a href="https://www.apipod.ai/pricing" target="_blank" rel="noreferrer">APIPod pricing ↗</a>':' <a href="https://wanapi.app/pricing" target="_blank" rel="noreferrer">WanAPI pricing ↗</a>')+'</p><button class="secondary" id="reprice">Refresh estimate</button>');$('reprice').onclick=()=>{close();estimate()}};
 function release(r){
+ globalThis.studioVideoShots?.release(r);
  if(!r.preview)return;
  if(labSource?.ref.preview===r.preview){
    labSource=null;
@@ -630,7 +632,8 @@ $('swapTags').onclick=()=>{
    const button=document.createElement('button');button.type='button';button.className='secondary';
    if(r.preview&&r.kind!=='audio'){
      const thumb=document.createElement(r.kind==='image'?'img':'video');
-     thumb.src=r.preview;thumb.muted=true;button.append(thumb)
+     if(r.kind==='video'){thumb.muted=true;thumb.playsInline=true;thumb.preload='metadata'}
+     thumb.src=ReferenceDisplay.previewURL(r);button.append(thumb)
    }
    const label=document.createElement('span');label.textContent=tag(r)+' · '+r.name;button.append(label);
    button.onclick=()=>{
@@ -675,14 +678,15 @@ function renderCards(){
    const card=document.createElement('article'),b=document.createElement('button');
    b.className='thumb '+r.kind+(r.empty?' vacant':'');b.type='button';
    b.title=r.name+(movable(r)?' · Drag or use Alt + ← / → to reorder':'');
-   b.innerHTML=(r.empty?'<div class="tile">'+icon('plus')+'Replace</div>':r.preview&&r.kind==='image'?'<img draggable="false" alt="" referrerpolicy="no-referrer" src="'+esc(r.preview)+'">':r.preview&&r.kind==='video'?'<video draggable="false" src="'+esc(r.preview)+'" muted></video>':'<div class="tile">'+icon(r.kind==='audio'?'audio-lines':r.kind==='video'?'video':r.kind==='image'?'image':'link-2')+'</div>')+'<span>'+esc(tag(r))+(r.seconds?' · '+Number(r.seconds.toFixed(2))+'s':'')+'</span>';
+   b.innerHTML=(r.empty?'<div class="tile">'+icon('plus')+'Replace</div>':r.preview&&r.kind==='image'?'<img draggable="false" alt="" referrerpolicy="no-referrer" src="'+esc(r.preview)+'">':r.preview&&r.kind==='video'?'<video draggable="false" muted playsinline preload="metadata" src="'+esc(ReferenceDisplay.previewURL(r))+'"></video>':'<div class="tile">'+icon(r.kind==='audio'?'audio-lines':r.kind==='video'?'video':r.kind==='image'?'image':'link-2')+'</div>')+'<span>'+esc(tag(r))+(r.seconds?' · '+Number(r.seconds.toFixed(2))+'s':'')+'</span>';
    tray.append(card);card.append(b);
    const role=mode.roles.find(t=>t.id===r.role);
    if(role&&tagsEnabled()&&mode.roles.some(t=>t.kind===r.kind&&t.id!==role.id)){
      const text=document.createElement('small');text.textContent=role.name;card.append(text);text.className='slotName';b.title=role.name+' · '+b.title
    }
    const visual=b.querySelector('img,video');
-   if(visual){
+   const audio=r.kind==='audio'&&r.preview&&!r.empty;
+   if(visual||audio){
      if(r.kind==='image'&&r.file&&!r.width&&provider.id==='sogni'){
        visual.onload=()=>{
          if(!visual.isConnected||!refs.includes(r))return;
@@ -699,7 +703,7 @@ function renderCards(){
        label.remove();card.append(add);b.classList.add('hasTag')
      }
    }
-   b.onclick=()=>{if(r.empty)pick(role,i);else if(visual)openViewer(visual);else if(tagsEnabled()&&formats[r.kind])insert(r);else notify(r.name)};
+   b.onclick=()=>{if(r.empty)pick(role,i);else if(visual)openViewer(visual);else if(audio)openAudio(r);else if(tagsEnabled()&&formats[r.kind])insert(r);else notify(r.name)};
    if(r.empty){
      if(r.kind==='image')b.pasteSlot=r;
      b.ondragover=e=>{e.preventDefault();b.classList.add('target')};
@@ -796,13 +800,18 @@ function linkFiles(){
 function renderRefs(){count();hostedRefs();
  window.studioVision?.playground(refs.filter(r=>r.file&&r.kind==='image'&&!r.empty).map(r=>r.file));
  renderCards();
+ $('tagTip').hidden=!$('thumbs').querySelector('.insertTag');
  $('pasteRef').hidden=!mode.roles.some(t=>t.kind==='image'&&t.max>0);
  // Separate targets distinguish a source clip from additional references of the same type.
  const uniqueKinds=new Set(mode.roles.map(t=>t.kind)).size===mode.roles.length;
- const uploads=mode.roles.filter(t=>!t.urlOnly);
- const roles=mode.urls&&uniqueKinds&&uploads.length===mode.roles.length?[null]:uploads.filter(t=>refs.filter(r=>!r.empty&&r.role===t.id).length<t.max);
- $('drops').innerHTML=roles.map(t=>'<button type="button" class="drop">'+icon(t?'plus':'cloud-upload')+'<span>'+(t?esc(t.name)+(t.min?'':' (optional)'):'Drop files here or <strong>browse</strong>')+'</span><small>'+esc(t?t.kind.toUpperCase():mode.roles.map(t=>t.kind).join(' · '))+'</small></button>').join('');
- all('.drop').forEach((b,i)=>{
+ const uploads=ReferenceDisplay.uploadRoles(mode,refs);
+ const mixed=uniqueKinds&&mode.urls&&uploads.length>1;
+ const roles=mixed?[...uploads,null]:uploads;
+ $('drops').innerHTML=roles.map(t=>t?
+   '<button type="button" class="drop '+t.kind+'">'+icon(t.kind==='audio'?'audio-lines':t.kind==='video'?'video':'image-plus')+
+   '<span>'+esc(ReferenceDisplay.attachmentName(t,mode.roles))+'</span><small>'+refs.filter(r=>!r.empty&&r.role===t.id).length+' / '+(t.multiple===false?1:t.max)+'</small></button>':
+   '<button type="button" class="drop mixed">'+icon('cloud-upload')+'<span>Drop files here or <strong>browse</strong></span></button>').join('');
+ all('#drops .drop').forEach((b,i)=>{
    if(roles[i]?.kind==='image')b.pasteRole=roles[i];
    b.onclick=()=>pick(roles[i]);
    b.ondragover=e=>{e.preventDefault();b.classList.add('over')};
@@ -810,13 +819,41 @@ function renderRefs(){count();hostedRefs();
    b.ondrop=e=>{e.preventDefault();b.classList.remove('over');addFiles([...e.dataTransfer.files],roles[i])}
  });estimate()
 }
-let activeSlot;
-function pick(role,slot){if(role?.urlOnly)return $('urlBtn').click();activeSlot=slot;activeRole=role;$('file').accept=provider.custom||['openai','sogni'].includes(provider.id)?'.jpg,.jpeg,.png,.webp':role?formats[role.kind]:Object.values(formats).join(',');$('file').multiple=!role||role.max>1&&slot===undefined;$('file').click()}
-$('file').onchange=e=>{addFiles([...e.target.files],activeRole,activeSlot);e.target.value=''};
-function checkRole(t){if(!t)throw Error('Choose a supported image, video or audio format.');if(refs.filter(x=>!x.empty&&x.role===t.id).length>=t.max)throw Error('Limit reached for '+t.name+'.')}
-async function addFiles(files,role,slot){draft.importing(1);try{await importFiles(files,role,slot)}finally{draft.importing(-1)}}
-async function importFiles(files,role,slot){
- const at=mode;
+let activeSlot,pickerMode,insertSelection;
+function pick(role,slot,selection){
+ if(role?.urlOnly)return $('urlBtn').click();
+ const field=$('file');
+ pickerMode=mode;activeSlot=slot;activeRole=role;insertSelection=selection;
+ const mime={image:'image/png,image/jpeg,image/webp',video:'video/mp4,video/quicktime',audio:'audio/wav,audio/mpeg'};
+ const kinds=role?[role.kind]:[...new Set(ReferenceDisplay.uploadRoles(mode,refs).map(t=>t.kind))];
+ field.accept=provider.custom||['openai','sogni'].includes(provider.id)?'.jpg,.jpeg,.png,.webp,'+mime.image:
+   kinds.map(k=>formats[k]+','+mime[k]).join(',');
+ field.multiple=!role||role.multiple!==false&&role.max>1&&slot===undefined;
+ field.click()
+}
+$('file').onchange=e=>{
+ const files=[...e.target.files];e.target.value='';
+ if(pickerMode!==mode||busy)return notify('The editor changed. Please add the file again.');
+ addFiles(files,activeRole,activeSlot,insertSelection)
+};
+function checkRole(t){if(!t)throw Error('Choose a supported image, video or audio format.');if(refs.filter(x=>!x.empty&&x.role===t.id).length>=(t.multiple===false?1:t.max))throw Error('Limit reached for '+t.name+'.')}
+async function addFiles(files,role,slot,selection){
+ draft.importing(1);
+ try{
+   const videos=[],added=await importFiles(files,role,slot,videos);
+   // Only the prompt's explicit insertion action edits prose. A replacement
+   // already has a reserved number, so never duplicate its existing mention.
+   if(selection&&selection.mode===mode&&selection.text===$('prompt').value&&!busy){
+     let range=selection;
+     for(const r of added)if(refs.includes(r)){
+       insertReferenceAt(r,range);range=null
+     }
+   }
+   for(const ref of videos)void globalThis.studioVideoShots?.analyze(ref)
+ }finally{draft.importing(-1)}
+}
+async function importFiles(files,role,slot,videos){
+ const at=mode,added=[];
  for(const f of files){
  let preview;
  try{
@@ -836,15 +873,40 @@ async function importFiles(files,role,slot){
  if((provider.id==='wanapi'?!model.wanFamily:model.nativeTags||model.id.startsWith('wan-3'))&&(seconds<1||seconds>15))throw Error('Reference clips must be 1–15 seconds.')
  }
  if(at!==mode||busy)throw Error('The editor changed. Please add the file again.');
- checkRole(t);addMedia({role:t.id,kind,file:f,name:f.name,preview,seconds,width,height,mime:f.type||({'.mov':'video/quicktime','.mp4':'video/mp4','.wav':'audio/wav','.mp3':'audio/mpeg','.jpg':'image/jpeg'})[ext]||'image/'+ext.slice(1)},slot);slot=undefined;draft.save()
+ checkRole(t);
+ const ref={role:t.id,kind,file:f,name:f.name,preview,seconds,width,height,mime:f.type||({'.mov':'video/quicktime','.mp4':'video/mp4','.wav':'audio/wav','.mp3':'audio/mpeg','.jpg':'image/jpeg'})[ext]||'image/'+ext.slice(1)};
+ const replacing=refs.some(r=>r.empty&&r.kind===kind&&r.role===t.id);
+ addMedia(ref,slot);if(!replacing)added.push(ref);
+ if(kind==='video')videos.push(ref);
+ preview=null;slot=undefined;draft.save()
  if(kind==='image')window.studioVision?.imported(f)
  }catch(e){if(preview)URL.revokeObjectURL(preview);notify(f.name+' · '+e.message)}
  }
- renderRefs()
+ renderRefs();return added
+}
+function insertReferenceAt(r,selection){
+ if(selection)$('prompt').setSelectionRange(selection.start,selection.end);
+ insert(r)
 }
 $('insert').onclick=()=>{
- const media=refs.filter(r=>!r.empty&&formats[r.kind]);if(!media.length)return $('drops').querySelector('button')?.click();
- modal('Insert reference',media.map(r=>'<button class="secondary reference">'+esc(tag(r))+' · '+esc(r.name.slice(0,28))+'</button>').join(''));all('.reference').forEach((b,i)=>b.onclick=()=>{close();insert(media[i])})
+ const media=refs.filter(r=>!r.empty&&formats[r.kind]),roles=ReferenceDisplay.uploadRoles(mode,refs),p=$('prompt');
+ if(!media.length&&!roles.length)return $('urlBtn').click();
+ const selection={mode,text:p.value,start:p.selectionStart,end:p.selectionEnd};
+ modal('Insert reference','<div id="pickRefs"></div><div id="pickUploads"></div>');
+ for(const r of media){
+   const b=document.createElement('button'),label=document.createElement('b'),name=document.createElement('small');
+   b.type='button';b.className='reference '+r.kind;
+   label.textContent=tag(r);name.translate=false;name.textContent=r.name;
+   b.append(ReferenceDisplay.thumbnail(r),label,name);
+   b.onclick=()=>{close();insertReferenceAt(r,selection)};
+   $('pickRefs').append(b)
+ }
+ for(const t of roles){
+   const b=document.createElement('button');b.type='button';b.className='secondary '+t.kind;
+   b.innerHTML=icon('plus')+esc(ReferenceDisplay.attachmentName(t,mode.roles));
+   b.onclick=()=>{close();pick(t,undefined,selection)};
+   $('pickUploads').append(b)
+ }
 };
 function addReferenceURL(t,u,seconds,slot,info){
  checkRole(t);
@@ -972,6 +1034,15 @@ function example(n=0){
  $('use').onclick=()=>{if(!model.promptMax)changeModel(provider.models[0].id);$('prompt').value=prompt;count();$('prompt').focus()}
 }
 // Keep the editor and its object URLs intact while a separate player is open.
+function openAudio(ref){
+ const dialog=$('viewer');
+ if(!ref.preview||dialog.open)return;
+ const media=document.createElement('audio');
+ media.controls=true;media.preload='metadata';media.setAttribute('aria-label',ref.name);
+ $('viewerStatus').textContent='';
+ media.onerror=()=>{if(media.isConnected){media.hidden=true;$('viewerStatus').textContent='Preview unavailable. Check the file or original link.'}};
+ $('viewerMedia').replaceChildren(media);dialog.showModal();media.src=ref.preview
+}
 function openViewer(source){
  const dialog=$('viewer'),host=$('viewerMedia'),status=$('viewerStatus');
  if(!source||dialog.open)return;
@@ -996,7 +1067,7 @@ function openViewer(source){
 $('dismissViewer').onclick=()=>$('viewer').close();
 $('viewer').onclick=e=>{if(e.target===$('viewer'))$('viewer').close()};
 $('viewer').onclose=()=>{
- const host=$('viewerMedia'),player=host.querySelector('video');
+ const host=$('viewerMedia'),player=host.querySelector('video,audio');
  host.replaceChildren();
  if(player){player.pause();player.removeAttribute('src');player.load()}
 };
@@ -1300,12 +1371,13 @@ function referenceReview(active,labels){
  const rows=active.map((r,i)=>{
    let name=r.name;
    if(!r.file&&r.url)try{name=decodeURIComponent(new URL(r.url).pathname.split('/').pop())||name}catch{}
-   return '<li><b>'+esc(tag(r))+'</b><span>'+esc(name)+'</span><span>'+esc(labels[i])+'</span></li>'
+   return '<li><span class="reviewThumb"></span><b class="'+r.kind+'" translate="no">'+esc(tag(r))+'</b><span class="reviewName" translate="no">'+esc(name)+'</span><span class="reviewWire" translate="no">→ '+esc(labels[i])+'</span></li>'
  });
  return '<div class="refReview"><strong>References in this request</strong><ol>'+rows.join('')+'</ol></div>'
 }
 $('editor').onsubmit=async e=>{
  e.preventDefault();if(busy)return;
+ if(globalThis.studioVideoShots?.pending())return notify('Wait for video analysis to finish.');
  if(provider.id==='openai'&&!$('customSize').hidden&&!$('pixelError').hidden)return notify($('pixelError').textContent);
  if(!$('promptBlock').hidden&&mentions.missing())return notify('Check the missing reference '+mentions.missing()+' before generating.');
  if(provider.id==='wanapi'&&refs.some(r=>r.file&&!r.wanUrl))return linkFiles();
@@ -1328,8 +1400,24 @@ $('editor').onsubmit=async e=>{
  const provisional={...snapshot,showReferences:true,refs:snapshot.refs.map(r=>({...r,url:r.url||'https://example.org/local-file'}))};
  try{review=await post('validate',provisional)}catch(err){notify(err.message);if(provider.id==='sogni'&&err.message.includes('Premium Spark'))refresh();return}
  if(changed())return notify('The inputs or estimate changed. Review the request again.');
+ if(active.length){
+   if(!review?.ok||!Array.isArray(review.labels)||review.labels.length!==active.length)
+     return notify('Could not verify the reference order.');
+   try{
+     const expected=ReferenceLabels.referenceSlots(provider.id,model,snapshot).labels;
+     if(expected.some((label,i)=>label!==review.labels[i]))return notify('Could not verify the reference order.')
+   }catch(err){return notify(err.message)}
+ }
  const n=snapshot.outputs;
  modal('Review generation','<h2>'+esc(model.name)+'</h2><p>'+esc(total.detail)+'</p>'+referenceReview(active,review.labels)+(provider.custom?'<p>Destination · '+esc(provider.custom.baseUrl)+'</p>':'')+'<h2>'+(total.unknown?'Price unknown':(provider.id==='openai'?'Estimated output cost ':provider.id==='apipod'&&total.preDeduct?'Temporary hold ':total.smart?'Up to ':'Estimated ')+(total.rate||['apipod','sogni','openai'].includes(provider.id)?dollars(total.usd):usd(total.usd))+costCredits(total))+'</h2><p>'+n+' paid '+(n===1?'request':'requests')+' will be sent to '+esc(provider.name)+'. The final charge may vary.</p>'+(snapshot.lowModeration?'<p>Low moderation requested. Provider rules still apply.</p>':'')+(provider.id==='openai'?'<p>OpenAI applies eligible free credits first. Purchased credits can be used if those run out or expire. <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noreferrer">Check credit grants ↗</a></p>':provider.id==='wanapi'?'<p>WanAPI rules and upstream checks still apply. Use your own input and output moderation. Only the supplied links and generation settings, including the prompt, go to WanAPI.</p>':refs.some(r=>r.file)?'<p>Selected files will upload to '+esc(provider.name)+'.'+(provider.id==='gengen'?' Anyone with their links can access them for 24 hours.':'')+'</p>':'')+(total.unknown?'<label class="chargeWarning"><input type="checkbox" id="confirmPrice">I accept the provider’s charge without a price estimate.</label>':'')+'<div class="actions"><button class="secondary" id="cancel">Cancel</button><button class="primary" id="pay">Confirm & generate</button></div>');
+ if(active.length)all('.refReview .reviewThumb').forEach((slot,i)=>{
+   const thumb=ReferenceDisplay.thumbnail(active[i]),visual=thumb.querySelector('img,video');
+   if(!visual&&!(active[i].kind==='audio'&&active[i].preview))return slot.append(thumb);
+   const button=document.createElement('button');
+   button.type='button';button.setAttribute('aria-label','Preview '+tag(active[i])+' · '+active[i].name);
+   button.append(thumb);button.onclick=()=>visual?openViewer(visual):openAudio(active[i]);
+   slot.append(button)
+ });
  if(total.unknown){$('pay').disabled=true;$('confirmPrice').onchange=()=>$('pay').disabled=!$('confirmPrice').checked}
  $('cancel').onclick=close;$('pay').onclick=async()=>{
  if(total.unknown&&!$('confirmPrice')?.checked||busy||snapshot.provider!==provider.id)return;

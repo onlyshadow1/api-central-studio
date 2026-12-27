@@ -61,22 +61,35 @@ async function read(url,signal){
  return Buffer.concat(buffers).toString()
 }
 async function discover(){
- const signal=AbortSignal.timeout(30000);
+ const signal=AbortSignal.timeout(60000);
  const rows=index(await read(indexURL,signal));
  // Only retrieve individual pages for new IDs or changed listings.
- let next=0;
+ let next=0,skipped=0;
  await Promise.all(Array.from({length:4},async()=>{
    while(next<rows.length){
      const i=next++,row=rows[i],known=pod.mediaRow(row.id);
      if(known&&known.kind===row.kind&&known.url===row.url&&known.price===row.price){
        rows[i]={...known,...row};continue
      }
-     rows[i]=parseModel(row,await read(row.url,signal))
+     // Validate each changed listing before accepting it. One incompatible
+     // schema shouldn't prevent discovery of unrelated models.
+     try{
+       if(known&&known.kind!==row.kind)throw Error('APIPod model type changed.');
+       const model=parseModel(row,await read(row.url,AbortSignal.any([signal,AbortSignal.timeout(12000)])));
+       validate([model]);
+       rows[i]=model
+     }catch{
+       rows[i]=known?.kind===row.kind?known:null;
+       skipped++
+     }
    }
  }));
- return rows
+ const available=rows.filter(Boolean);
+ if(!available.length)throw Error('No usable APIPod media definitions.');
+ if(skipped)Object.defineProperty(available,'skipped',{value:skipped});
+ return available
 }
-function install(rows){
+function validate(rows){
  if(!Array.isArray(rows)||!rows.length||new Set(rows.map(m=>m.id)).size!==rows.length)throw Error('Invalid APIPod catalog.');
  for(const m of rows){
    const props=m.schema?.properties;
@@ -90,6 +103,9 @@ function install(rows){
        throw Error('Unsupported APIPod field in '+m.id+' ('+key+').')
    }
  }
+}
+function install(rows){
+ validate(rows);
  pod.installMedia(rows)
 }
 module.exports={discover,install,index,parseModel};

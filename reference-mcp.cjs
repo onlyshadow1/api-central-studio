@@ -19,7 +19,7 @@ const local={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 function tools(allowLibrary){
   const properties={
     image:{type:'string',description:'A complete JPEG, PNG or WebP data URL up to 5 MB. No paths or remote URLs.'},
-    role:{type:'string',enum:['scene','outfit','people','source']},
+    role:{type:'string',enum:['scene','outfit','accessory','people','source']},
     engine:{type:'string',enum:['studio','host'],default:'studio',description:'Use the Studio vision API, or host sampling if the client supports it.'},
     mode,notes
   };
@@ -55,14 +55,18 @@ function savedLibrary(directory){
     return 'data:'+mime+';base64,'+body.toString('base64')
   }
   const groups=['scene','outfit','people'];
+  // Accessories share wardrobe storage, but only their own role may read them.
+  // Existing outfits used as layers keep their saved role.
+  const roleOf=(group,id)=>group==='outfit'&&id.startsWith('accessory_')?'accessory':group;
   return {
     async list(){
       const manifest=await get('load');
-      return groups.flatMap(role=>(manifest?.[role]||[]).map(({id,name,files})=>({role,id,name,count:files.length})))
+      return groups.flatMap(group=>(manifest?.[group]||[]).map(({id,name,files})=>({role:roleOf(group,id),id,name,count:files.length})))
     },
     async image({role,libraryId,index=1}){
-      if(!groups.includes(role)||!Number.isInteger(index)||index<1)throw new ReferenceError('request');
-      const item=(await get('load'))?.[role].find(p=>p.id===libraryId);
+      const group=role==='accessory'?'outfit':role;
+      if(!groups.includes(group)||!Number.isInteger(index)||index<1)throw new ReferenceError('request');
+      const item=(await get('load'))?.[group].find(p=>p.id===libraryId&&roleOf(group,p.id)===role);
       const hash=item?.files[index-1]?.hash;
       if(!hash||item.excluded?.includes(index-1))throw new ReferenceError('image');
       return get('photo',hash)

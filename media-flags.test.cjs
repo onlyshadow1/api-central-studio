@@ -60,8 +60,8 @@ test('WanAPI sends a switch only for models with both supported choices',()=>{
 });
 test('APIPod sends no invented switches and honors an explicitly declared new boolean',()=>{
  const [catalog]=publicCatalog([pod]);
- assert.equal(catalog.models.length,204);
- for(const m of catalog.models)assert.deepEqual(m.safetyFlags,[]);
+ assert.equal(catalog.models.length,205);
+ for(const m of catalog.models)assert.deepEqual(m.safetyFlags,m.id==='wan3.0-prime-pro-spicy-r2v'?['enable_safety_checker']:[],m.id);
  const sample=structuredClone(pod.mediaRow('gpt-image-2'));
  sample.id='test-model-with-checker';
  sample.schema.properties.enable_safety_checker={type:'boolean',default:true};

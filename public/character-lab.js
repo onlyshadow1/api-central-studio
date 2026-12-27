@@ -4,7 +4,7 @@ const root=$('characterLab'),modalEl=$('labModal'),PREF='character-lab-choice-v1
 const symbol=(id)=>icon(id);
 const escAttr=v=>esc(String(v??''));
 const names={people:'Character',outfit:'Outfit',scene:'Background'};
-const defaults={kind:'video',who:'keep',outfit:'keep',scene:'keep',sceneMode:'normal',rotate:false,camera:false,motion:'subtle',model:{},excluded:{},texts:{scene:'',outfit:''},wardrobes:{}};
+const defaults={kind:'video',who:'keep',outfit:'keep',scene:'keep',sceneMode:'normal',rotate:false,camera:false,motion:'subtle',model:{},excluded:{},texts:{scene:'',outfit:''},wardrobes:{},layers:{},placements:{}};
 let options;
 try{options={...defaults,...JSON.parse(localStorage.getItem(PREF)||'{}')}}catch{options=defaults}
 const urls=new Map();
@@ -30,6 +30,21 @@ const activeRefs=()=>person()?.files.filter((_,i)=>!disabled(person(),i))||[];
 const roleOf=(p,i)=>p.roles?.[i]||'both';
 const roles=()=>person()?.files.map((_,i)=>roleOf(person(),i)).filter((_,i)=>!disabled(person(),i))||[];
 const choice=()=>choices.find(x=>x.id===$('labModel').value);
+// A separate namespace keeps new pieces in the synced wardrobe without
+// changing the library format. Existing outfit IDs can also be reused as-is.
+const dedicated=item=>item.id.startsWith('accessory_');
+const outfits=()=>db.outfit.filter(item=>!dedicated(item));
+const layers=()=>options.layers[options.who]||[];
+const layerKey=()=>JSON.stringify(layers());
+const missingLayer='Remove the missing accessory or choose another one.';
+function selectedAccessories(){
+ return layers().map(({id,placement})=>{
+   const x=db.outfit.find(row=>row.id===id);
+   return x?{...x,mode:'image',count:x.files.length,placement}:
+     {id,name:'Accessory unavailable',mode:'missing',files:[],placement}
+ })
+}
+const wardrobeLabel=(outfit,accessories)=>[outfit.name,...accessories.map(x=>x.name)].join(' + ');
 const prefsSave=()=>{try{localStorage.setItem(PREF,JSON.stringify(options))}catch{notify('Could not save the current selection.')}}
 function showLab(lab){
  if(document.body.classList.contains('labActive')===lab)return;
@@ -45,12 +60,12 @@ function showLab(lab){
 // wardrobe selection was applied to an existing prompt or its attachments.
 $('studioTab').onclick=()=>{
  if(!db||!document.body.classList.contains('labActive')||!labSource||
-    (labSource.batch.outfitId===options.outfit&&!wardrobeEdited))return showLab(false);
+    (labSource.batch.outfitId===options.outfit&&(labSource.batch.layerKey||'[]')===layerKey()&&!wardrobeEdited))return showLab(false);
  if(loading||creating||busy)return notify('Wait for the current operation to finish.');
  const hasInput=files().length>0;
  dialog('Which draft do you want?',
-   '<p>The saved draft still uses its original outfit instructions. Create a new draft to apply the current selection.</p>'+
-   '<div class="labChoice"><span>Selected outfit</span><strong>'+esc(group('outfit',0).name)+'</strong></div>'+
+   '<p>The saved draft keeps its original instructions. Preview a new draft to apply your latest outfit and camera choices.</p>'+
+   '<div class="labChoice"><span>Selected outfit</span><strong>'+esc(wardrobeLabel(group('outfit',0),selectedAccessories()))+'</strong></div>'+
    '<div class="actions"><button class="secondary" id="labSaved">Open saved draft</button>'+
    '<button class="primary" id="labFresh">'+(hasInput?'Preview new draft':'Reuse draft source')+'</button></div>');
  $('labSaved').onclick=()=>{modalEl.close();showLab(false)};
@@ -105,7 +120,13 @@ function build(){
  '<section class="labSettings">'+row('model','Generation model','<div class="labTools"><span id="labModeration"></span>'+smallButton('labBrowse','layout-grid','Browse')+'</div>')+
  '<select id="labModel" aria-label="Model and provider"></select><div id="labModelInfo"></div><div class="vRow"><button class="visionSettings"></button></div></section></div>'+
  '<div class="labColumn labLibrary"><section class="labProfile">'+row('who','Character',smallButton('addPerson','plus','New character'))+
- '<div id="labPerson"></div></section>'+gallery('outfit')+gallery('scene')+'</div></div>'+
+ '<div id="labPerson"></div></section>'+gallery('outfit')+
+ '<section id="accessoryGroup">'+row('accessory','Accessories','<div class="labTools">'+
+ smallButton('accessoryFrom','layout-grid','From outfits')+smallButton('accessoryAdd','plus','Add')+'</div>')+
+ '<p id="accessoryHint">Add items without replacing your outfit. Choose Underneath for inner layers.</p>'+
+ '<div class="labCards" id="accessoryCards"></div><div id="accessorySelection" aria-live="polite"></div>'+
+ '<small id="accessorySlots" role="status" hidden></small></section>'+
+ gallery('scene')+'</div></div>'+
  '<div class="labDock"><div class="labBar"><div id="labSummary" role="status"></div><div class="labActions"><button id="labPrompt" class="secondary">'+symbol('align-left')+'View prompt</button>'+
  '<button id="labBuild" class="primary"></button></div></div></div><div id="labProgress" aria-live="polite"></div>';
  StudioVision.paint();
@@ -117,7 +138,7 @@ function build(){
  $('vModes').onclick=e=>{const key=e.target.closest('[data-key]')?.dataset.key;if(key){options.sceneMode=key;syncModes();summary()}};
  $('labKinds').onclick=e=>{const key=e.target.closest('[data-key]')?.dataset.key;if(!key||loading||key===options.kind)return;options.kind=key;paint()};
  $('labMotion').onclick=e=>{const key=e.target.closest('[data-key]')?.dataset.key;if(key){options.motion=key;direction();summary()}};
- $('labCamera').onchange=e=>{options.camera=e.target.checked;summary()};
+ $('labCamera').onchange=e=>{options.camera=e.target.checked;wardrobeEdited=true;summary()};
  $('labCount').onchange=updateTake;
  $('labHelp').onclick=help;
  $('labBrowse').onclick=browse;
@@ -127,6 +148,8 @@ function build(){
  $('labRotate').onchange=e=>{options.rotate=e.target.checked;renderGallery('scene');summary()};
  $('labModel').onchange=()=>{options.model[options.kind]=$('labModel').value;modelInfo();summary()};
  $('addPerson').onclick=()=>edit('people');
+ $('accessoryFrom').onclick=pickAccessory;
+ $('accessoryAdd').onclick=()=>edit('outfit',undefined,false,true);
  for(const g of ['outfit','scene']){
    $(g+'Add').onclick=()=>edit(g);
    $(g+'Describe').onclick=()=>{select(g,options[g]==='text'?'keep':'text');if(options[g]==='text')$(g+'Custom').firstChild.focus()};
@@ -165,13 +188,18 @@ function direction(){
 function help(){
  dialog('How Character Lab works','<div class="labHelpCopy">'+
  '<h3>1. Add sources</h3><p>Drop clips or photos together. Takes per source creates different drafts from each file. Three clips with two takes each make six drafts. New files stay here until you clear them or reload the tab.</p>'+
+ '<p>Four frames guide the camera angle and action. Adjust the crop to leave out irrelevant outfit details. Corrections apply to this clip only.</p>'+
+ '<p>Use Camera angle to change the viewpoint and distance. Reset to original restores the source view. Turn on Lock camera to hold the shot still.</p>'+
  '<h3>2. Choose a character</h3><p>Edit the character to assign Face, Body or Both to each card. Those cards alone guide features, proportions and markings. The source guides framing and performance. Choosing Original person keeps the performer in the source.</p>'+
  '<h3>3. Choose what changes</h3><p>Pick an outfit and a background, describe them in words, or keep the originals. Rotate cycles through saved scenes starting at your selection. Turn it off to reuse one location. Every video option asks for a new take. Close changes the least, Freer the most.</p>'+
+ '<p>Choose From outfits to add a saved item, or Add to upload a new accessory. Set an inner layer to Underneath. Each photo uses one image slot.</p>'+
  '<h3>4. Review and generate</h3><p>Browse filters models by provider and available moderation options. The Lab lists modes that accept the source and multiple images. Playground has the full catalog. Model limits and results vary, so check identity and markings in each output.</p>'+
+ '<p>In View prompt, tap a colored tag to check its file. Expand Model reference labels to see how each tag is sent.</p>'+
  '<p>View prompt shows the reference order. Opening drafts is free. With APIPod and GenGen, Review batch cost lets you confirm multiple requests together. Other providers use individual drafts. Only confirmation uploads your references for generation. Keep this tab open while submitting.</p>'+
  '<p>Profiles and galleries sync through the PC. Reload to see changes from another device. Drafts and History stay in each browser. Removing a preset leaves the original files intact. Camera Room needs separate approval for each result.</p></div>')
 }
 function browse(){
+ models();
  const hosts=[...new Map(choices.map(c=>[c.provider.id,c.provider.name]))];
  dialog('Compatible '+options.kind+' models','<input type="search" id="labFind" aria-label="Search models" placeholder="Search by model, provider or ID">'+
  '<div class="labRow labFilters"><select id="labHost" aria-label="Filter by provider"><option value="">All providers</option>'+hosts.map(([id,name])=>'<option value="'+escAttr(id)+'">'+esc(name)+'</option>').join('')+'</select>'+
@@ -181,7 +209,7 @@ function browse(){
  function search(){
    const q=$('labFind').value.toLowerCase().trim(),p=$('labHost').value,k=$('labPolicy').value;
    const visible=choices.filter(c=>(!p||c.provider.id===p)&&(!k||(k==='standard'?!c.spicy:c[k]))&&
-     (c.label+' '+c.spec.id).toLowerCase().includes(q));
+     MediaCatalog.matchesSearch(c.spec,q,c.label));
    $('labFound').textContent=visible.length+' matching modes';
    matches.innerHTML=visible.map((c,i)=>'<button data-choice="'+i+'"><span>'+esc(c.label)+'<small>'+c.imageRole.max+' images max · '+(c.spicy?'Spicy':c.low?'Standard or low moderation':'Standard')+'</small></span>'+symbol(choice()?.id===c.id?'check':'chevron-right')+'</button>').join('');
    matches.querySelectorAll('button').forEach(b=>b.onclick=()=>{
@@ -210,21 +238,52 @@ function modelInfo(){
  const clip=c&&(c.spec.nativeTags||c.spec.id.startsWith('wan-3'))?' · 1–15s clips':c?.provider.id==='apipod'&&c.spec.id.startsWith('happywan')?' · 2–45s clips':'';
  $('labModelInfo').textContent=c?c.imageRole.max+' images max'+(options.kind==='video'?clip:' including source')+' · '+choices.length+' compatible modes':'Choose another media type.'
 }
+// Image slots start at 2 when a source photo occupies @Image1. A video
+// has its own count. Use the same filtered files and roles as plan().
+function identityCards(identity){
+ const labels=roles(),start=options.kind==='image'?2:1;
+ return identity.map((file,i)=>({file,tag:'@Image'+(start+i),role:({face:'Face',body:'Body',both:'Both'})[labels[i]]||'Both'}))
+}
+function renderRefCards(list,cards){
+ list.scrollTop=0;
+ list.innerHTML=cards.map(({file,role,tag,savedName})=>{
+   const video=tag==='@Video1';
+   const media=!file?'<i>'+symbol(video?'video':'image')+'</i>':video?
+     '<video muted playsinline preload="auto" aria-hidden="true" src="'+thumb(file)+'#t=0.01"></video>':
+     '<img alt="" decoding="async" src="'+thumb(file)+'">';
+   return '<button type="button" class="labRef '+(file?(video?'video':'image'):'missing')+'" data-ref-tag="'+tag+'" '+
+     (file?'aria-haspopup="dialog"':'disabled')+' title="'+escAttr(file?.name||'Attach a source first')+'">'+
+     media+'<strong translate="no">'+tag+'</strong><small'+(savedName?' translate="no"':'')+'>'+esc(role)+'</small></button>'
+ }).join('');
+ list.querySelectorAll('button:not(:disabled)').forEach(button=>{
+   const media=button.querySelector('img,video');
+   if(media.tagName==='VIDEO'){
+     const source=$('labSourceArea').querySelector('video');
+     if(source?.poster&&source.src===media.src)media.poster=source.poster
+   }
+   button.onclick=()=>{
+     if(media.tagName==='VIDEO')$('labSourceArea').querySelector('video')?.pause();
+     openViewer(media)
+   }
+ })
+}
 function renderPerson(){
  const item=person(),refs=activeRefs();
  $('labPerson').innerHTML='<div class="labIdentity"><button class="labFace" id="pickPerson">'+(refs.length?'<img src="'+thumb(refs[0])+'" alt="">':symbol('film'))+
  '<span><strong>'+esc(item?.name||sourceName())+symbol('chevron-down')+'</strong><small>'+(item?refs.length+' identity reference'+(refs.length===1?'':'s'):options.who==='keep'?'Keep the source performer':'Saved character unavailable')+'</small></span></button>'+
- (item?'<button class="labMini" id="labCardsEdit" title="Manage identity references">'+refs.slice(1,4).map(f=>'<img alt="" src="'+thumb(f)+'">').join('')+'</button><button id="editPerson" class="secondary">'+symbol('sliders-horizontal')+'Edit</button>':'')+'</div>'+
+ (item?'<button id="editPerson" class="secondary" title="Manage identity references">'+symbol('sliders-horizontal')+'Edit</button>':'')+'</div>'+
+ (refs.length?'<div id="labIdentityRefs" class="labRefs"></div>':'')+
  (item?.text?'<p class="labBio" title="'+escAttr(item.text)+'">'+esc(item.text)+'</p>':'')+
  (item?'<p class="labGuard">'+symbol('shield-check')+'Only these cards define the face, body, proportions and markings.</p>':'');
  $('pickPerson').onclick=()=>pickPerson();
- if(item)$('editPerson').onclick=$('labCardsEdit').onclick=()=>edit('people',item)
+ if(item)$('editPerson').onclick=()=>edit('people',item);
+ if(refs.length)renderRefCards($('labIdentityRefs'),identityCards(refs))
 }
 function sourceName(){return options.who==='keep'?'Original person':'Choose a character'}
 function choosePerson(id,only=false){
  options.wardrobes[options.who]=options.outfit;
  options.who=id;options.outfit=only?'keep':options.wardrobes[id]||'keep';
- if(only){options.scene='keep';options.rotate=false}
+ if(only){options.scene='keep';options.rotate=false;options.layers[id]=[]}
  modalEl.close();paint()
 }
 function pickPerson(only=false){
@@ -235,12 +294,16 @@ function pickPerson(only=false){
 }
 function select(g,id){
  options[g]=id;
- if(g==='outfit')options.wardrobes[options.who]=id;
+ if(g==='outfit'){
+   options.wardrobes[options.who]=id;
+   options.layers[options.who]=layers().filter(x=>x.id!==id)
+ }
  if(g==='scene'&&['keep','text'].includes(id))options.rotate=false;
  renderGallery(g);summary()
 }
 function renderGallery(g){
- const list=$(g+'Cards'),value=options[g],selected=db[g].find(x=>x.id===value);
+ const items=g==='outfit'?outfits():db[g];
+ const list=$(g+'Cards'),value=options[g],selected=items.find(x=>x.id===value);
  const custom=value==='text';
  if(g==='scene'){
    $('labRotate').disabled=!selected||db.scene.length<2;
@@ -249,10 +312,10 @@ function renderGallery(g){
  $(g+'Describe').setAttribute('aria-pressed',custom);
  $(g+'Custom').hidden=!custom;
  $(g+'Custom').firstChild.value=options.texts[g]||'';
- list.innerHTML=[{id:'keep',name:'Keep original'},...db[g]].map(x=>'<button class="labCard" data-id="'+escAttr(x.id)+'" aria-pressed="'+(value===x.id)+'" title="'+escAttr(x.name)+'">'+
- (x.files?'<img src="'+thumb(x.files[0])+'" alt="">':'<i>'+symbol('undo-2')+'</i>')+'<span>'+esc(x.name)+'</span>'+tick()+'</button>').join('');
+ list.innerHTML=[{id:'keep',name:'Keep original'},...items].map(x=>'<button class="labCard" data-id="'+escAttr(x.id)+'" aria-pressed="'+(value===x.id)+'" title="'+escAttr(x.name)+'">'+
+ (x.files?'<img src="'+thumb(x.files[0])+'" alt="">':'<i>'+symbol('undo-2')+'</i>')+'<span'+(x.files?' translate="no"':'')+'>'+esc(x.name)+'</span>'+tick()+'</button>').join('');
  list.querySelectorAll('button').forEach(b=>b.onclick=()=>select(g,b.dataset.id));
- if(!db[g].length){
+ if(!items.length){
    const add=document.createElement('button');add.className='labEmptyAdd';
    add.innerHTML='<svg class="studio-art" viewBox="0 0 60 48" aria-hidden="true"><use href="#art-'+g+'"/></svg><span>'+(g==='scene'?'Add background':'Add outfit')+'</span>';
    add.onclick=()=>edit(g);list.append(add)
@@ -269,11 +332,68 @@ function renderGallery(g){
    let hint=$('outfitHint');
    if(!hint){hint=document.createElement('p');hint.id='outfitHint';cap.after(hint)}
    hint.hidden=!selected;
-   hint.textContent=selected?.text?.trim()?'Only this outfit supplies clothing, including in reflections.':
-     'For similar looks, add the garment type, cut and hem under Manage outfit.'
+   hint.textContent=layers().length?'The selected outfit and accessories supply the clothing, including in reflections.':
+     selected?.text?.trim()?'Only this outfit supplies clothing, including in reflections.':
+     'For similar looks, add the garment type, cut and hem under Manage outfit.';
+   renderAccessories()
  }
 }
 
+function pickAccessory(){
+ const available=outfits().filter(x=>x.id!==options.outfit&&!layers().some(y=>y.id===x.id));
+ dialog('Choose an item from your outfits','<div id="accessoryPicker" class="personChoices">'+
+   available.map(x=>'<button data-id="'+escAttr(x.id)+'"><img src="'+thumb(x.files[0])+'" alt="">'+
+     '<span translate="no">'+esc(x.name)+'</span>'+symbol('plus')+'</button>').join('')+'</div>');
+ $('accessoryPicker').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   modalEl.close();toggleAccessory(b.dataset.id)
+ })
+}
+function toggleAccessory(id){
+ if(id===options.outfit)return;
+ const selected=layers(),adding=!selected.some(x=>x.id===id);
+ if(adding){
+   if(!db.outfit.some(x=>x.id===id))return;
+   const placement=options.placements[id]||'accessory';
+   options.placements[id]=placement;
+   options.layers[options.who]=[...selected,{id,placement}]
+ }else options.layers[options.who]=selected.filter(x=>x.id!==id);
+ renderGallery('outfit');summary();
+ const cards=$('accessoryCards');
+ const card=[...cards.querySelectorAll('button')].find(b=>b.dataset.id===id);
+ if(card){
+   card.focus({preventScroll:true});
+   if(card.offsetLeft<cards.scrollLeft||card.offsetLeft+card.offsetWidth>cards.scrollLeft+cards.clientWidth)
+     cards.scrollLeft=card.offsetLeft-3
+ }
+}
+function renderAccessories(){
+ const selected=selectedAccessories(),ids=new Set(selected.map(x=>x.id));
+ const list=$('accessoryCards'),controls=$('accessorySelection'),from=$('accessoryFrom');
+ const items=db.outfit.filter(x=>x.id!==options.outfit&&(dedicated(x)||ids.has(x.id)||Object.hasOwn(options.placements,x.id)));
+ from.disabled=!outfits().some(x=>x.id!==options.outfit&&!ids.has(x.id));
+ from.title=from.disabled?'Select another outfit to use as an accessory.':'Choose an item from your outfits';
+ list.hidden=!items.length;
+ list.innerHTML=items.map(x=>'<button class="labCard" data-id="'+escAttr(x.id)+'" aria-pressed="'+ids.has(x.id)+'" title="'+escAttr(x.name)+'">'+
+   '<img src="'+thumb(x.files[0])+'" alt=""><span translate="no">'+esc(x.name)+'</span>'+tick()+'</button>').join('');
+ list.querySelectorAll('button').forEach(b=>b.onclick=()=>toggleAccessory(b.dataset.id));
+ controls.innerHTML=selected.map(x=>{
+   const id=escAttr(x.id),missing=x.mode==='missing';
+   return '<div class="layerRow" role="group" aria-label="'+escAttr(x.name)+'">'+
+     (missing?'<span class="labMissing">Accessory unavailable</span>':
+       '<span translate="no">'+esc(x.name)+'</span>'+
+       '<select aria-label="Placement" data-id="'+id+'"><option value="accessory">Accessory</option>'+
+       '<option value="under"'+(x.placement==='under'?' selected':'')+'>Underneath</option></select>'+
+       '<button aria-label="Edit" title="Edit" data-edit="'+id+'">'+symbol('sliders-horizontal')+'</button>')+
+     '<button aria-label="Remove" title="Remove" data-remove="'+id+'">'+symbol('x')+'</button></div>'
+ }).join('')+(selected.some(x=>x.mode==='missing')?'<p class="labMissing">'+missingLayer+'</p>':'');
+ controls.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>toggleAccessory(b.dataset.remove));
+ controls.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit('outfit',db.outfit.find(x=>x.id===b.dataset.edit),false,true));
+ controls.querySelectorAll('select').forEach(b=>b.onchange=()=>{
+   const id=b.dataset.id;
+   layers().find(x=>x.id===id).placement=b.value;
+   options.placements[id]=b.value;summary()
+ })
+}
 function dialog(title,html){
  modalEl.innerHTML='<div class="bar"><h2>'+esc(title)+'</h2><button aria-label="Close" id="labClose">'+symbol('x')+'</button></div><div class="labDialogBody">'+html+'<p id="labWarning" role="alert" hidden></p></div>';
  $('labClose').onclick=()=>modalEl.close();
@@ -301,18 +421,19 @@ function inspect(file,kind){
    el.src=url
  })
 }
-function edit(g,item,only=false){
- const profile=g==='people',what=names[g].toLowerCase();
+function edit(g,item,only=false,asAccessory=false){
+ const role=asAccessory&&(!item||dedicated(item))?'accessory':g;
+ const profile=g==='people',what=role==='accessory'?'accessory':names[g].toLowerCase();
  let selected=(item?.files||[]).map((f,i)=>({file:f,role:roleOf(item,i),enabled:!profile||!disabled(item,i)})),pending=0;
  dialog((item?'Edit ':'New ')+what,'<label>Name<input id="labName" maxlength="65" placeholder="'+(profile?'Character name':'Name this '+what)+'"></label>'+
  '<div><div class="labRow"><h2>Reference images</h2>'+smallButton('labNewRef','image-plus','Add images')+'</div><input type="file" id="labPicture" multiple hidden accept=".png,.jpg,.jpeg,.webp">'+
  '<div id="labEditRefs"></div><p>'+(profile?'Select what each card defines. Include both face and body coverage. Click an image to toggle it for generation.':'Add multiple angles of the same '+what+'.')+' Drop or paste images here.</p></div>'+
- '<label>'+(profile?'Character pre-prompt':'Details to preserve')+'<textarea id="labDetails" rows="5" placeholder="'+(profile?'Distinctive facial features, hair and proportions…':g==='outfit'?'Describe each garment, especially the cut, length and hem.':'Optional details about design or lighting…')+'"></textarea></label>'+
+ '<label>'+(profile?'Character pre-prompt':'Details to preserve')+'<textarea id="labDetails" rows="5" placeholder="'+(profile?'Distinctive facial features, hair and proportions…':role==='accessory'?'Describe the item and where it goes.':g==='outfit'?'Describe each garment, especially the cut, length and hem.':'Optional details about design or lighting…')+'"></textarea></label>'+
  '<div class="labRow">'+(item?'<button id="labDelete" class="danger">'+symbol('trash-2')+'Remove</button>':'<span></span>')+'<button class="primary" id="labSave">'+symbol('check')+'Save '+what+'</button></div>');
  $('labName').value=item?.name||'';
  $('labDetails').value=item?.text||'';
  $('labDetails').parentElement.insertAdjacentHTML('beforebegin','<div id="vGallery"></div>');
- const vision=StudioVision.gallery($('vGallery'),g,options.sceneMode,()=>selected,$('labDetails'));
+ const vision=StudioVision.gallery($('vGallery'),role,options.sceneMode,()=>selected,$('labDetails'));
  const field=$('labPicture'),save=$('labSave');
  function redraw(){
    if(save!==$('labSave'))return;
@@ -365,11 +486,11 @@ function edit(g,item,only=false){
  $('labNewRef').onclick=()=>field.click();
  redraw();
  async function saveItem(remove=false){
-   if(!remove&&selected.some(r=>r.enabled&&StudioVision.result(r.file,g,options.sceneMode).busy))return alertLab(Error('Analysis is still running. Wait for the description or remove the image.'));
+   if(!remove&&selected.some(r=>r.enabled&&StudioVision.result(r.file,role,options.sceneMode).busy))return alertLab(Error('Analysis is still running. Wait for the description or remove the image.'));
    const name=$('labName').value.trim();
    if(!remove&&(!name||!selected.some(r=>r.enabled)))return alertLab(Error('Enter a name and select at least one reference.'));
    if(!remove&&db[g].some(x=>x.id!==item?.id&&x.name.toLowerCase()===name.toLowerCase()))return alertLab(Error('Choose a distinct name for this entry.'));
-   const entry={name,text:$('labDetails').value.trim(),files:selected.map(x=>x.file),id:item?.id||crypto.randomUUID()};
+   const entry={name,text:$('labDetails').value.trim(),files:selected.map(x=>x.file),id:item?.id||((asAccessory?'accessory_':'')+crypto.randomUUID())};
    if(profile){
      entry.roles=selected.map(x=>x.role);
      entry.excluded=selected.flatMap((x,i)=>x.enabled?[]:[i])
@@ -377,11 +498,21 @@ function edit(g,item,only=false){
    save.disabled=true;modalEl.inert=true;
    try{
      await store.write(g,entry,remove);
-     if(g==='outfit')wardrobeEdited=true;
+     if(g==='outfit'){
+       wardrobeEdited=true;
+       if(remove){
+         delete options.placements[entry.id];
+         for(const who of Object.keys(options.layers))options.layers[who]=options.layers[who].filter(x=>x.id!==entry.id)
+       }
+     }
      for(const f of item?.files||[])if(remove||!entry.files.includes(f))revoke(f);
      if(profile){
        delete options.excluded[entry.id];
        choosePerson(remove?'keep':entry.id,only);
+     }else if(asAccessory){
+       modalEl.close();
+       if(!item)toggleAccessory(entry.id);
+       else{renderGallery('outfit');summary()}
      }else{
        modalEl.close();select(g,remove?'keep':entry.id)
      }
@@ -391,6 +522,35 @@ function edit(g,item,only=false){
  if(item)$('labDelete').onclick=()=>{if(confirm('Remove '+item.name+' from this local library? Your original files and drafts stay saved.'))saveItem(true)}
  if(!item)$('labName').focus()
 }
+function drawShot(entry){
+ const host=$('vSource');
+ if(!window.StudioShots||!host||files()[current()]!==entry)return;
+ const settings=document.createElement('div'),pad=document.createElement('div');
+ host.replaceChildren(settings,pad);
+ const changed=()=>{wardrobeEdited=true;summary()};
+ const refresh=window.CameraPad?.mount(pad,entry,changed);
+ window.StudioShots.panel(settings,entry,{change:()=>{refresh?.();changed()},retry:()=>analyzeShot(entry,false)});
+}
+function analyzeShot(entry,automatic=true){
+ if(!window.StudioShots)return;
+ const update=()=>{
+   if(!queue.video.includes(entry))return;
+   if(files()[current()]===entry)drawShot(entry);
+   if(!loading)summary()
+ };
+ window.StudioShots.analyze(entry,()=>queue.video.includes(entry),()=>{
+   if(entry.shot)wardrobeEdited=true;
+   update()
+ },automatic);
+ if(!automatic)update()
+}
+window.addEventListener('studio-video-settings',()=>{
+ for(const item of queue.video){
+   if(!StudioVision.videoEnabled())window.StudioShots.cancel(item);
+   else if(!item.shot&&!item.analyzing)analyzeShot(item)
+ }
+ if(options.kind==='video'&&files().length){drawShot(files()[current()]);summary()}
+});
 let stopSource;
 function drawSources(){
  stopSource?.();
@@ -421,17 +581,19 @@ function drawSources(){
      if(blob&&video.isConnected)video.poster=URL.createObjectURL(blob)
    })
  }
- area.querySelector('button').onclick=()=>{revoke(focus.file);media.splice(index,1);active[options.kind]=Math.max(0,Math.min(index,media.length-1));drawSources();updateTake()};
+ area.querySelector('button').onclick=()=>{window.StudioShots?.cancel(focus);revoke(focus.file);media.splice(index,1);active[options.kind]=Math.max(0,Math.min(index,media.length-1));drawSources();updateTake()};
  window.StudioShare?.showSource(focus);
- if(focus.shared&&$('vSource'))stopSource=StudioVision.source($('vSource'),focus,summary);
- if(!isVideo){
+ if(isVideo&&window.StudioShots){
+   area.insertAdjacentHTML('afterend','<div id="vSource"></div>');
+   drawShot(focus)
+ }else if(!isVideo){
    area.insertAdjacentHTML('afterend','<div class="vRow" id="vSource"></div>');
    stopSource=StudioVision.source($('vSource'),focus,summary)
  }
  q.innerHTML='<div class="labRow"><button id="moreLab">'+symbol('plus')+'Add more</button><span>'+media.length+' selected</span><button id="clearLab">Clear all</button></div>'+
  (media.length>1?'<div class="labEntries">'+media.map((s,i)=>'<button data-index="'+i+'" title="'+escAttr(s.file.name)+'" aria-pressed="'+(i===index)+'">'+(i+1)+'</button>').join('')+'</div>':'');
  $('moreLab').onclick=()=>$('labFiles').click();
- $('clearLab').onclick=()=>{media.forEach(s=>revoke(s.file));media.length=0;active[options.kind]=0;drawSources();updateTake()};
+ $('clearLab').onclick=()=>{media.forEach(s=>{window.StudioShots?.cancel(s);revoke(s.file)});media.length=0;active[options.kind]=0;drawSources();updateTake()};
  q.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{active[options.kind]=+b.dataset.index;drawSources();updateTake()});
  const button=q.querySelector('[aria-pressed=true]');
  if(button)button.parentElement.scrollLeft=button.offsetLeft-4
@@ -454,23 +616,18 @@ async function ingest(input,analyzeNew=true,shared,signal){
        if(k==='video'&&linked){linked=null;active.video=dest.length-1}
        if(shared&&k==='video'){
          active.video=dest.length-1;
-         // A staged link only supplies local video and timing data. Keep
-         // the user's existing choices even when this is the first clip.
-         entry.shared=shared.stageOnly===true?{...shared,visual:false}:shared;
+         // Never let a legacy share preference enable paid motion analysis.
+         entry.shared={...shared,visual:false};
          if(dest.length===1&&shared.stageOnly!==true){
            // A new share starts as a character-only draft. Preserve active
            // batches and never choose an arbitrary person in a multi-user library.
            if(!person()&&db.people.length===1)options.who=db.people[0].id;
-           options.scene='keep';options.outfit='keep';options.rotate=false;
+           options.scene='keep';options.outfit='keep';options.layers[options.who]=[];options.rotate=false;
            options.motion='subtle';$('labCount').value='1';
            direction();renderPerson();renderGallery('outfit');
          }
-         if(entry.shared.visual)StudioVision.analyze(f,'motion','normal','',true,()=>dest.includes(entry)).then(text=>{
-           if(!dest.includes(entry))return;
-           if(text&&!entry.touched)entry.notes=text;
-           summary()
-         })
        }
+       if(k==='video')analyzeShot(entry);
        if(k==='image'&&analyzeNew)StudioVision.analyze(f,'source','normal','',true,()=>dest.includes(entry)).then(text=>{
          if(!dest.includes(entry))return;
          if(text&&!entry.touched)entry.notes=text;
@@ -494,67 +651,106 @@ function group(g,i){
 }
 function updateTake(){renderGallery('scene');summary()}
 function plan(i){
- const outfit=group('outfit',i),scene=group('scene',i),identity=activeRefs(),c=choice();
- scene.variation=options.sceneMode;
  const source=files()[Math.floor(i/repetitions())];
- const images=[...identity,...outfit.files,...scene.files];
+ const shot=source?.shot,cameraOverride=source?.cameraOverride;
+ const target=CharacterPrompt.targetShot?.(shot,cameraOverride)??shot;
+ const omitted=[];
+ const visible=item=>{
+   if(!target||item.mode==='missing'||CharacterPrompt.visibleInShot(item,target))return true;
+   omitted.push(item.name);return false
+ };
+ const base=group('outfit',i),scene=group('scene',i),identity=activeRefs(),c=choice();
+ const outfit=visible(base)?base:{mode:'keep',files:[],name:'Original outfit'};
+ const accessories=selectedAccessories().filter(visible),missing=accessories.some(x=>x.mode==='missing');
+ scene.variation=options.sceneMode;
+ const images=[...identity,...outfit.files,...accessories.flatMap(x=>x.files),...scene.files];
  const limit=c?ReferenceLabels.promptLimit(c.spec,c.mode):2000;
- const compose=timing=>outfit.mode==='missing'?'':CharacterPrompt.compose({name:person()?.name,identity:person()?.text,faceCount:identity.length,roles:roles(),outfit,scene,
+ const compose=timing=>outfit.mode==='missing'||missing?'':CharacterPrompt.compose({name:person()?.name,identity:person()?.text,faceCount:identity.length,roles:roles(),outfit,accessories,scene,
    motion:options.motion,camera:options.camera?'locked':'follow',variation:i+runOffset,notes:[source?.notes,timing,$('labNotes').value].filter(Boolean).join('\n'),
-   sourceKind:options.kind,limit});
+   sourceKind:options.kind,limit,shot,cameraOverride});
  const timing=source?.shared?.scan?.direction;
  let text=compose(timing);
  if(timing&&text.length>limit)text=compose('');
- return {outfit,scene,identity,images,text,source}
+ return {outfit,accessories,missing,scene,identity,images,text,source,omitted}
 }
 function summary(){
  prefsSave();
  const total=files().length*repetitions(),t=plan(current()*repetitions()),video=options.kind==='video';
+ const waiting=video&&files().some(s=>s.analyzing);
+ const omitted=$('shotOmitted');
+ if(omitted&&omitted.querySelector('b')){
+   omitted.hidden=!t.omitted.length;
+   omitted.querySelector('b').textContent=t.omitted.join(' · ')
+ }
+ for(const el of $('labQueue').querySelectorAll('[data-index]')){
+   const item=files()[+el.dataset.index];
+   el.classList.toggle('checkingShot',!!item?.analyzing);
+   el.classList.toggle('failedShot',!!item?.shotError)
+ }
+ const slots=$('accessorySlots'),max=choice()?.imageRole.max,used=t.images.length+(video?0:1);
+ slots.hidden=!t.accessories.length||!max;
+ slots.textContent=slots.hidden?'':used+' / '+max+' images';
+ slots.className=used>max?'overLimit':'';
  $('labSummary').innerHTML='<strong>'+ (waitingFile()?'Link received':total?total+' '+(video?'video':'photo')+(total===1?'':'s'):'Add a source '+(video?'video':'photo'))+'</strong><span>'+
- esc((person()?.name||sourceName())+'  ·  '+t.outfit.name+'  ·  '+t.scene.name)+'</span>';
+ esc((person()?.name||sourceName())+'  ·  '+wardrobeLabel(t.outfit,t.accessories)+'  ·  '+t.scene.name)+'</span>';
  $('labBuild').innerHTML=(total>1?'Review '+total+' drafts':'Open in Playground')+symbol('arrow-right');
- $('labPrompt').disabled=t.outfit.mode==='missing';
- $('labBuild').disabled=!total||!choice()||loading||creating||t.outfit.mode==='missing';
+ if(waiting)$('labBuild').textContent='Waiting for analysis…';
+ $('labPrompt').disabled=waiting||t.outfit.mode==='missing'||t.missing;
+ $('labBuild').disabled=waiting||!total||!choice()||loading||creating||t.outfit.mode==='missing'||t.missing;
 }
 function prepare(i){
  const info=plan(i);
  if(!info.source)throw Error('Choose a source file.');
- if((info.source.kind==='image'||info.source.shared)&&StudioVision.result(info.source.file,info.source.shared?'motion':'source').busy)throw Error('Analysis is still running. Wait for the description or remove the image.');
+ if(info.source.analyzing)throw Error('Wait for video analysis to finish.');
+ if(info.source.kind==='image'&&StudioVision.result(info.source.file,'source').busy)throw Error('Analysis is still running. Wait for the description or remove the image.');
  if(info.outfit.mode==='missing')throw Error('Outfit unavailable. Select another outfit or Keep original.');
+ if(info.missing)throw Error(missingLayer);
  if(!person()&&options.who!=='keep')throw Error('Choose a character or explicitly select Original person.');
  for(const item of [info.outfit,info.scene])if(item.mode==='text'&&!item.text.trim())throw Error('Add a description or choose a gallery option for '+item.name.toLowerCase()+'.');
  if(person()&&!info.identity.length)throw Error('Select an identity reference.');
  if(person()&&!roles().includes('both')&&(!roles().includes('face')||!roles().includes('body')))throw Error('Edit the character to include a face and a body reference, or a combined card.');
  const values=CharacterModels.prepare(choice(),{source:info.source,images:info.images,prompt:info.text,low:$('labLow')?.checked});
  const n=(i+1).toString().padStart(2,'0');
- const label=[n,(person()?.name||'Original').slice(0,24),info.outfit.name.slice(0,36),info.source.file.name].join(' · ');
- return {name:label.slice(0,100),outfitId:options.outfit,values}
+ const label=[n,(person()?.name||'Original').slice(0,24),wardrobeLabel(info.outfit,info.accessories).slice(0,36),info.source.file.name].join(' · ');
+ return {name:label.slice(0,100),outfitId:options.outfit,layerKey:layerKey(),values}
 }
 
 function review(){
+ if(files().some(entry=>entry.analyzing))return notify('Wait for video analysis to finish.');
  if(group('outfit',0).mode==='missing')return notify('Outfit unavailable. Select another outfit or Keep original.');
+ if(selectedAccessories().some(x=>x.mode==='missing'))return notify(missingLayer);
  const rows=entries(),many=rows.length>1,start=current()*repetitions(),c=choice();
  const bulk=many&&['apipod','gengen'].includes(c?.provider.id);
  dialog(many?'Review your takes':'Prompt preview',
    (many?'<select aria-label="Preview draft" id="labWhich">'+rows.map((s,i)=>'<option value="'+i+'">'+(i+1)+' · '+esc(s.file.name)+' · '+esc(group('scene',i).name)+'</option>').join('')+'</select>':'')+
-   '<div id="labBindings"></div><small>Model instructions stay in English. Your own notes are sent as written.</small><div id="labText"></div>'+
-   '<div class="labRow"><small id="labLength"></small><button class="labLink" id="copyLab">'+symbol('copy')+'Copy JSON</button></div>'+
+   '<div id="labBindings" class="labRefs"></div><small>Model instructions stay in English. Your own notes are sent as written.</small><div id="labText"></div>'+
+   '<details id="labWireLabels" hidden></details><div class="labRow"><small id="labLength"></small><button class="labLink" id="copyLab">'+symbol('copy')+'Copy JSON</button></div>'+
    (many?'<p>'+(bulk?'Check the combined cost before confirming, or open each draft separately.':'Review each draft in Playground with Next draft.')+'</p>':'')+
    '<div class="actions"><button id="singleLab" class="'+(bulk?'secondary':'primary')+'">'+(many?'Open '+rows.length+' drafts':'Open in Playground')+'</button>'+
    (bulk?'<button class="primary" id="priceLab">Review batch cost '+symbol('arrow-right')+'</button>':'')+'</div>');
  let chosen=start;
  function preview(i){
    chosen=i;
-   const {identity,outfit,scene,text,source}=plan(i);
+   const {identity,outfit,accessories,scene,text,source}=plan(i);
    const video=options.kind==='video';
-   let n=0;
-   const use=(k,role,f)=>'<span title="'+escAttr(f?.name||'Attach a source first')+'"><strong>'+k+'</strong>'+esc(role)+'</span>';
-   const refs=(group,title)=>group.map(file=>use('@Image'+(++n),title,file)).join('');
-   $('labBindings').innerHTML=use(video?'@Video1':'@Image'+(++n),'Source',source?.file)+identity.map((f,i)=>use('@Image'+(++n),({face:'Face',body:'Body',both:'Both'})[roles()[i]],f)).join('')+refs(outfit.files,outfit.name)+refs(scene.files,'Scene');
-   $('labText').textContent=text;
-   $('labLength').textContent=text.length.toLocaleString()+' characters · '+(c?.provider.name||'Local');
+   let n=identity.length+(video?0:1);
+   const refs=(files,role,savedName=true)=>files.map(file=>({tag:'@Image'+(++n),role,file,savedName}));
+   renderRefCards($('labBindings'),[
+     {tag:video?'@Video1':'@Image1',role:'Source',file:source?.file},
+     ...identityCards(identity),...refs(outfit.files,outfit.name),
+     ...accessories.flatMap(x=>refs(x.files,x.name)),...refs(scene.files,'Scene',false)
+   ]);
+   ReferenceDisplay.labPreview($('labText'),text,$('labBindings'));
    $('labWarning').hidden=true;
-   if(source)try{prepare(i)}catch(e){alertLab(e)}
+   let labels,length=text.length;
+   if(source)try{
+     const {settings,refs,prompt}=prepare(i).values;
+     const input={mode:settings.mode,refs,prompt};
+     length=ReferenceLabels.resolvePrompt(c.provider.id,c.spec,input).prompt.length;
+     labels=ReferenceLabels.referenceSlots(c.provider.id,c.spec,input).labels
+   }catch(e){alertLab(e)}
+   ReferenceDisplay.modelLabels($('labWireLabels'),$('labBindings').querySelectorAll('[data-ref-tag]'),labels);
+   $('labLength').textContent=length.toLocaleString()+' characters · '+(c?.provider.name||'Local');
  }
  if(many){$('labWhich').value=start;$('labWhich').onchange=e=>preview(+e.target.value)}
  preview(start);
@@ -646,6 +842,7 @@ async function start(){
      background:()=>{$('sceneGroup').scrollIntoView({block:'center'});$('sceneCards').querySelector('[aria-pressed=true]')?.focus({preventScroll:true})},
      keep:()=>{
        if(!person())return pickPerson(true);
+       options.layers[options.who]=[];
        select('outfit','keep');select('scene','keep')
      },
      summary

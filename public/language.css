@@ -30,7 +30,7 @@ body:not(.labActive) #phoneControl,.pairedPhone :is(#account,#openaiKey,#checkMo
 }
 @media(pointer:coarse){
  #labMotion button,.labSegment button,#labEditRefs select,.labRepeats select,.labTools button,.labCaption button,.labTabs button,#languageButton{min-height:39px}
- body input:not([type=checkbox]),body textarea,body select,#labEditRefs select,#characterLab select,#characterLab textarea,body [contenteditable=true]{font-size:16px!important}
+ body input:not([type=checkbox]),body textarea,body .mention-mirror,body select,#labEditRefs select,#characterLab select,#characterLab textarea,body [contenteditable=true]{font-size:16px!important}
  .labDock{padding-bottom:env(safe-area-inset-bottom)}
  #characterLab{padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}
  #labModal,.labCards,.labEntries{-webkit-overflow-scrolling:touch}

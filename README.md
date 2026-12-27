@@ -34,7 +34,11 @@ These are instructions to the generator. Models can still change clothing, anato
 
 Open **Reference AI** and choose OpenAI, Claude or a compatible vision provider. Configure the vision model and API key. The key can be separate from the generation provider. The OpenAI option can reuse a connected Playground OpenAI key.
 
-Automatic analysis starts **off**. When enabled, each new local reference photo can incur a separate vision charge, including photos added by a paired phone. Studio sends a reduced preview and optional notes to the selected provider. You can also analyze manually, edit a description, or just type your own. Review the proposed text before generating. Shared videos have a separate opt-in to describe six frames. Changing a scene mode changes the prompt locally.
+Automatic analysis starts **off**. When enabled, each new local reference photo can incur a separate vision charge, including photos added by a paired phone. Studio sends a reduced preview and optional notes to the selected provider. You can also analyze manually, edit a description, or just type your own. Changing a scene mode changes the prompt locally.
+
+On a Windows host with the Codex desktop app signed in to ChatGPT Pro, enable **Analyze videos with Codex** separately. For each new video, including phone imports, Studio sends a grid of four small frames to Codex. This uses your plan allowance. Studio checks sign-in and available usage before each new analysis. If the check fails, a usage window reaches 95%, or paid credits are available, Studio leaves framing to you. It never switches to the photo API for video analysis. Repeated frame grids reuse results from memory for up to 45 minutes. **Analyze again** requests a fresh reading.
+
+In Character Lab, check **Camera & framing** for each clip. Correct any missed movement or crop, then use **Camera angle** to change the shot. Drag down for a low viewpoint looking up, sideways to roll, or use the distance slider to change framing. **Reset to original** removes those changes. Review **View prompt** to see the final instructions and attached files. The guide is illustrative. Four frames can miss changes and a combined outfit card can still show details outside the crop. In Playground, adding a new video to a blank prompt fills in camera notes. If you already typed a prompt, you can apply the suggestion yourself.
 
 To give an AI client access to the analysis and scene tools, follow [Connect a local MCP client](docs/MCP.md). The browser can use a direct vision API even when no chat client is running.
 

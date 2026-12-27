@@ -1,6 +1,5 @@
 'use strict';
-// Analysis and image generation have separate consent and billing. An
-// imported clip needs separate opt-in before sending a reduced preview.
+// Photo analysis and subscription-backed video analysis have independent controls.
 const StudioVision=(()=>{
  const providers={openai:'OpenAI',anthropic:'Claude',compatible:'OpenAI compatible'};
  const defaults={openai:'gpt-4.1-mini',anthropic:'claude-haiku-5-5',compatible:''};
@@ -34,18 +33,32 @@ const StudioVision=(()=>{
  function settings(){
    const cfg=current;
    modal.innerHTML='<div class="bar"><h2 id="visionTitle">Reference AI</h2><button type="button" aria-label="Close" id="vClose">'+icon('x')+'</button></div>'+
-    '<div class="vBody"><p>Analyze new photos for pose, character, clothing or scenery. Review the description before generating.</p>'+
+    '<div class="vBody"><div class="videoPolicy"><label class="vAuto"><input type="checkbox" id="vVideo"><span>Analyze videos with Codex</span></label>'+
+    '<p>Studio sends four reduced frames from each new video to Codex using the ChatGPT sign-in on your PC. This uses plan allowance, including for shared clips. No API fallback.</p><span role="status" id="vVideoStatus"></span></div>'+
+    '<p>Analyze new photos for pose, character, clothing or scenery. Review the description before generating.</p>'+
     '<label>Vision provider<select id="vProvider">'+Object.entries(providers).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'+
     '<label id="vAddress">HTTPS API base<input id="vEndpoint" type="url" placeholder="https://example.org/v1" autocomplete="off"></label>'+
     '<label>Vision model<input id="vModel" maxlength="180" spellcheck="false" autocomplete="off"></label>'+
     (phone?'<p>Manage vision connections on the host computer.</p>':
     '<label>API key<input type="password" id="vKey" autocomplete="new-password" spellcheck="false"></label><p id="vKeyHint"></p>'+
     '<label class="vAuto"><input id="vAuto" type="checkbox"><span>Analyze new images automatically</span></label>')+
-    '<p class="vPrivacy">Each analysis sends a resized image and any notes to your provider and may cost credits. Automatic analysis includes new local images in Character Lab and Playground, including uploads from a paired phone. Saved references and video files are skipped.</p>'+
+    '<p class="vPrivacy">Photo analysis uses your selected API and may cost credits. It sends a resized image and any notes, including uploads from a paired phone. Saved images are skipped.</p>'+
     '<p role="alert" id="vError" hidden></p>'+
     (phone?'':'<div class="actions"><button class="secondary" id="vClear">Reset analysis</button><button class="primary" id="vSave">Save settings</button></div>')+
     '<details><summary>MCP</summary><p>Connect your AI client to the local MCP server. See docs/MCP.md in your download. The app uses the provider above for automatic analysis.</p><code>node reference-mcp.cjs</code></details></div>';
    const provider=$('vProvider'),model=$('vModel'),endpoint=$('vEndpoint');
+   const video=$('vVideo'),videoStatus=$('vVideoStatus');
+   video.checked=!!cfg.videoAuto;video.disabled=phone;
+   video.onchange=async()=>{
+     video.disabled=true;videoStatus.textContent='';
+     try{
+       const {videoAuto}=await request('video-settings',{enabled:video.checked});
+       current.videoAuto=videoAuto;video.checked=videoAuto;
+       videoStatus.textContent='Video setting saved.';
+       window.dispatchEvent(new Event('studio-video-settings'))
+     }catch(e){video.checked=!!current.videoAuto;videoStatus.textContent=e.message}
+     finally{video.disabled=false}
+   };
    provider.value=cfg.provider;
    function fields(){
      const same=provider.value===cfg.provider;
@@ -118,7 +131,7 @@ const StudioVision=(()=>{
    row.attempted=true;row.error='';
    row.busy=schedule(async()=>{
      if(!valid()||automatic&&!current.auto)return;
-     const image=role==='motion'?await ClipAnalysis.sheet(file):await preview(file);
+     const image=await preview(file);
      if(!valid()||automatic&&!current.auto)return;
      const data=await request('analyze',{image,role,mode,notes:notes.trim(),automatic});
      row.text=data.text;row.model=data.model;
@@ -132,13 +145,13 @@ const StudioVision=(()=>{
    el.classList.toggle('vError',!!row.error);
    el.textContent=row.busy?'Analyzing reference…':row.error||row.model||''
  }
- function controls(host,manual,motion=false){
+ function controls(host,manual){
    host.innerHTML='<button type="button" class="visionSettings"></button><button type="button" class="vAnalyze">Analyze image</button><span role="status" class="vStatus" hidden></span>';
    host.querySelector('.vAnalyze').onclick=manual;paint();
    return (row={},disabled=false)=>{
      const btn=host.querySelector('.vAnalyze');
      btn.disabled=disabled||!!row.busy;
-     btn.textContent=row.text?'Analyze again':motion?'Describe motion':'Analyze image';
+     btn.textContent=row.text?'Analyze again':'Analyze image';
      status(host.querySelector('.vStatus'),row)
    }
  }
@@ -197,10 +210,9 @@ const StudioVision=(()=>{
    }}
  }
  function source(host,entry,notifyChange){
-   const motion=entry?.kind==='video'&&!!entry.shared;
-   if(!host||entry?.kind!=='image'&&!motion){if(host)host.hidden=true;return}
+   if(!host||entry?.kind!=='image'){if(host)host.hidden=true;return}
    host.hidden=false;
-   const role=motion?'motion':'source';
+   const role='source';
    const file=entry.file,row=result(file,role);
    const render=controls(host,async()=>{
      const notes=entry.notes||'';
@@ -210,9 +222,9 @@ const StudioVision=(()=>{
        entry.touched=false;
        notifyChange()
      }
-   },motion);
+   });
    const field=document.createElement('textarea');
-   field.rows=2;field.placeholder=motion?'Describe movement or camera timing…':'Describe this pose or camera angle…';field.setAttribute('aria-label','Source notes');
+   field.rows=2;field.placeholder='Describe this pose or camera angle…';field.setAttribute('aria-label','Source notes');
    field.value=entry.notes||'';field.oninput=()=>{entry.notes=field.value;entry.touched=true;notifyChange()};
    const suggestion=document.createElement('div');suggestion.className='vSuggestion';
    host.append(field,suggestion);
@@ -238,7 +250,7 @@ const StudioVision=(()=>{
    let host=$('visionEditor');
    if(!host){
      host=document.createElement('details');host.id='visionEditor';
-     host.innerHTML='<summary>Reference AI</summary><div class="vFields"><select aria-label="Image reference"></select><select aria-label="Reference role"><option value="scene">Background</option><option value="outfit">Outfit</option><option value="people">Character</option><option value="source">Pose</option></select><select aria-label="Scene mode"><option value="exact">Exact</option><option value="normal" selected>Normal</option><option value="free">Free</option></select></div><div class="vRow"></div><textarea rows="3" aria-label="Reference description" placeholder="Describe this reference…"></textarea><button type="button" class="labLink">Add to prompt</button>';
+     host.innerHTML='<summary>Reference AI</summary><div class="vFields"><select aria-label="Image reference"></select><select aria-label="Reference role"><option value="scene">Background</option><option value="outfit">Outfit</option><option value="accessory">Accessory</option><option value="people">Character</option><option value="source">Pose</option></select><select aria-label="Scene mode"><option value="exact">Exact</option><option value="normal" selected>Normal</option><option value="free">Free</option></select></div><div class="vRow"></div><textarea rows="3" aria-label="Reference description" placeholder="Describe this reference…"></textarea><button type="button" class="labLink">Add to prompt</button>';
      block.append(host)
    }
    stopEditor?.();host.hidden=!pictures.length;
@@ -284,6 +296,6 @@ const StudioVision=(()=>{
    const {role,mode}=pickers.get(file)||{role:'scene',mode:'normal'};
    return analyze(file,role,mode,'',true,()=>refs.some(r=>r.file===file))
  }
- return {ready,settings,refresh,paint,gallery,source,playground,imported,analyze,result}
+ return {ready,settings,refresh,paint,gallery,source,playground,imported,analyze,result,videoEnabled:()=>!!current.videoAuto}
 })();
 window.studioVision=StudioVision;

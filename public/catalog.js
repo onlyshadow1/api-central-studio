@@ -110,6 +110,15 @@ const MediaCatalog=(()=>{
    return {provider,model,mode,ratio,resolution,duration,outputs,lowModeration,options,refs,
      pageUrl:!!pageUrl,documentUrl:!!documentUrl,prompt:''}
  }
- return {groups,populate,forMode,isNew,capability,policy,policies,supportsLowModeration,quoteInput}
+ function matchesSearch(model,query,extra=''){
+   const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[-_]+/g,' ');
+   const terms=normalize(query.trim()).split(/\s+/);
+   if(!terms[0])return true;
+   const modes=(model.modes||[]).map(m=>[m.name,m.id].join(' ')).join(' ');
+   const r2v=/reference_to_video|\br2v\b/i.test(modes+' '+model.id);
+   const text=normalize([model.name,model.id,model.alias,extra,modes,r2v?'r2v reference to video referencia':''].join(' '));
+   return terms.every(word=>text.includes(word))
+ }
+ return {groups,populate,forMode,isNew,capability,policy,policies,supportsLowModeration,quoteInput,matchesSearch}
 })();
 if(typeof module!=='undefined')module.exports=MediaCatalog;

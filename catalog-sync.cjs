@@ -77,7 +77,7 @@ function createCatalogSync(directory,providers,adapters,now=Date.now){
        })]);
        install(rows);
        remember();
-       state.checked=new Date().toISOString();state.source='live';
+       state.checked=new Date().toISOString();state.source=rows.skipped?'partial':'live';
        const replacement=file+'.tmp-'+process.pid;
        try{
          fs.mkdirSync(dir,{recursive:true});

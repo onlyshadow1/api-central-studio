@@ -53,7 +53,7 @@ const CharacterQueue=(()=>{
       const settings=[r.ratio,r.resolution,r.duration===-1?'Auto duration':r.duration?r.duration+'s':''].filter(Boolean).join(' · ');
       return '<details><summary style="display:block;cursor:pointer;overflow-wrap:anywhere">'+(i+1)+'. '+esc(name)+
         ' · '+(t.hold?'Hold ':t.smart?'Up to ':'')+dollars(t.usd)+'</summary><p>'+esc(settings)+'</p>'+files+
-        '<p style="white-space:pre-line;margin-top:6px">'+esc(r.prompt)+'</p></details>'
+        '<p class="batchPrompt" translate="no">'+esc(r.prompt)+'</p></details>'
     }).join('');
     const total=(cost?(rows.some(({terms:t})=>t.smart)?'Up to ':'Estimated ')+dollars(cost)+(host.id==='gengen'?' · '+num(cost*40)+' credits':''):'')+
       (hold?(cost?' + ':'')+'Temporary hold '+dollars(hold):'');
@@ -69,6 +69,9 @@ const CharacterQueue=(()=>{
   }
   function waitForConsent(rows,host,title){
     modal('Review batch',reviewBody(rows,host,title));
+    $('dialog').querySelectorAll?.('.batchPrompt').forEach((host,i)=>{
+      ReferenceDisplay.batchPreview(host,rows[i].request.prompt,rows[i].data.refs)
+    });
     return new Promise(resolve=>{
       const dialog=$('dialog'),button=$('queuePay');
       function finish(approved){

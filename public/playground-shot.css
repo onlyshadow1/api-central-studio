@@ -1,0 +1,9 @@
+#playgroundShots:not([hidden]){display:grid;gap:8px;margin-top:10px}
+#playgroundShots>div{display:flex;align-items:center;gap:5px 9px;flex-wrap:wrap;padding:9px 12px;background:var(--field);border:1px solid var(--line);border-radius:10px;font-size:12px}
+#playgroundShots b{color:var(--accent);font-weight:600}
+#playgroundShots small{color:var(--dim);overflow-wrap:anywhere}
+#playgroundShots p{margin:0;overflow-wrap:anywhere;flex:1 1 100%;line-height:1.5}
+#playgroundShots button{margin-left:auto;color:var(--accent);font-weight:500;min-height:32px}
+#playgroundShots button:disabled{color:var(--dim);opacity:1}
+#playgroundShots button:enabled:hover{text-decoration:underline}
+@media(pointer:coarse){#playgroundShots button{min-height:40px}}

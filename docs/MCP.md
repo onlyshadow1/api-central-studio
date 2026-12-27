@@ -1,6 +1,6 @@
 # Reference analysis and MCP
 
-Studio can turn a photo into editable visual directions. A **scene** describes the empty environment. An **outfit** describes the garments, including the shape of the lower garment and its hem. A **character** describes visible appearance. A **source** describes pose and framing. Review the wording before you generate anything.
+Studio can turn a photo into editable visual directions. A **scene** describes the empty environment. An **outfit** describes the garments, including the shape of the lower garment and its hem. An **accessory** describes one additional item or layer. A **character** describes visible appearance. A **source** describes pose and framing. Review the wording before you generate anything.
 
 ## Choose where analysis runs
 
@@ -68,7 +68,7 @@ These modes guide the prompt. How closely the rendered scene matches depends on 
 }
 ```
 
-The index starts at 1. To use the configured API instead, set `engine` to `studio`. Without gallery access, send `image` as a complete base64 data URL instead of `libraryId` and `index`. A compatible attachment bridge must populate the data URL. An ordinary chat attachment may not be available to a tool. Local file paths and remote URLs are rejected. The supported roles are `scene`, `outfit`, `people` and `source`.
+The index starts at 1. To use the configured API instead, set `engine` to `studio`. Without gallery access, send `image` as a complete base64 data URL instead of `libraryId` and `index`. A compatible attachment bridge must populate the data URL. An ordinary chat attachment may not be available to a tool. Local file paths and remote URLs are rejected. The supported roles are `scene`, `outfit`, `accessory`, `people` and `source`. For a saved reference, use the role returned by `list_references`. A saved outfit retains the `outfit` role when reused as an accessory.
 
 ### Limits and privacy
 

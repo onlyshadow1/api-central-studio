@@ -123,6 +123,7 @@ class DraftLibrary {
      const id='draft:'+crypto.randomUUID(),labBatch={id:batchId,index:i+1,total:entries.length};
      // Library selection is local draft metadata, never a provider option.
      if(entries[i].outfitId)labBatch.outfitId=entries[i].outfitId;
+     if(entries[i].layerKey)labBatch.layerKey=entries[i].layerKey;
      const version=this.write(s,lib,id,name,values,null,labBatch);
      if(i===0)first={id,name,version,values,labBatch}
    }

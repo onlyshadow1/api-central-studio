@@ -1,6 +1,8 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const transport=require('./compatible-http.cjs');
+const {createFraming}=require('./video-framing.cjs');
+const {ShotError}=require('./shot-codex.cjs');
 
 const defaults={
   openai:{model:'gpt-4.1-mini',endpoint:'https://api.openai.com/v1'},
@@ -31,6 +33,7 @@ const roles={
   motion:'Read the six evenly spaced frames left to right, top row first. Describe only visible movement through time, gesture transitions and camera framing for a slightly varied second take. Omit identity, appearance, body traits, markings, clothing, setting, captions and the grid. Never invent movements outside the samples.',
   scene:'Describe the unoccupied setting. Give camera height and tilt, perspective, floor and wall geometry, relative scale, light direction, colors and useful objects. Leave space for a different subject. Exclude all people, clothing, faces and reflections of people.',
   outfit:'Describe clothing only. Specify each visible garment, especially lower garment type, length, continuous or split hem, fit, material, pattern, color, trim and footwear. Exclude the wearer, body shape, marks and surroundings.',
+  accessory:'Describe just the featured accessory or layering piece. Include shape, size, material, color, pattern and fastenings when visible. Omit the wearer, body traits, other garments and background. Leave layering and coverage to the selected outfit.',
   people:'Describe reproducible visible appearance on the character card such as facial geometry, hairstyle, color, proportions and visible markings. Do not identify anyone, infer age, measurements or sensitive traits. Omit clothing, location and pose.',
   source:'Describe pose, gesture, hand contact, camera framing, viewpoint and occlusions only. Omit all personal appearance, body traits, measurements, markings, outfit and background.'
 };
@@ -145,7 +148,8 @@ function configFor(input,prior){
   return {provider,model,endpoint,key,auto:input.auto===true}
 }
 
-function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false,request=transport.request}){
+function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false,request=transport.request,shotRunner}){
+  const framing=createFraming(directory,shotRunner);
   const file=path.join(directory,'reference-ai-v1.bin');
   let cached,active=0;
   function load(){
@@ -166,7 +170,7 @@ function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false
     const {provider,model,endpoint,auto,key}=settings;
     const usesSavedOpenAI=provider==='openai'&&!key&&!!hasOpenAI();
     const connected=!!key||usesSavedOpenAI;
-    return {provider,model,endpoint,auto:auto&&connected,connected,usesSavedOpenAI}
+    return {provider,model,endpoint,auto:auto&&connected,connected,usesSavedOpenAI,videoAuto:framing.enabled()}
   }
   function save(input){
     const settings=configFor(input,load());
@@ -189,6 +193,9 @@ function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false
     return status()
   }
   async function analyze(input){
+    // Old tabs could still post six-frame 'motion' requests to the photo API.
+    // Reject these before resolving any paid provider or reading a key.
+    check(input.role!=='motion','request');
     check(active<3,'busy');
     const config=load();
     check(input.automatic===undefined||typeof input.automatic==='boolean');
@@ -218,9 +225,11 @@ function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false
       catch{throw new ReferenceError('request')}
       check(input&&typeof input==='object'&&!Array.isArray(input));
       const {action}=input;
-      if(req.headers['x-studio-phone']!==undefined)check(['status','analyze'].includes(action),'phone');
+      if(req.headers['x-studio-phone']!==undefined)check(['status','analyze','shot'].includes(action),'phone');
       let value;
       switch(action){
+        case 'video-settings':value=framing.configure(input.enabled);break;
+        case 'shot':value=await framing.analyze(input);break;
         case 'status':value=status();break;
         case 'save':value=save(input);break;
         case 'clear':value=clear();break;
@@ -229,6 +238,10 @@ function createReferenceAI({directory,crypt,openaiKey=()=>'',hasOpenAI=()=>false
       }
       res.end(JSON.stringify(value))
     }catch(e){
+      if(e instanceof ShotError){
+        res.writeHead(e.code==='busy'?429:e.code==='invalid'?400:503);
+        return res.end(JSON.stringify({error:e.message,code:e.code}))
+      }
       const code=e instanceof ReferenceError?e.code:'provider';
       res.writeHead(({phone:403,storage:500,busy:429,limit:429,provider:502})[code]||400);
       res.end(JSON.stringify({error:errors[code],code}))

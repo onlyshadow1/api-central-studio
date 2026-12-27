@@ -11,7 +11,7 @@ const file=name=>new File([name],name,{type:name.endsWith('.mp4')?'video/mp4':'i
 const cards=['front.png','left.png','right.png','body.png','uniform.png','room.png','floor.png'];
 const link=name=>'https://fixture.invalid/'+name;
 
-function request(provider,model,kind){
+function request(provider,model,kind,accessories=[]){
   const choice=list([provider],kind).find(c=>c.spec.id===model);
   assert.ok(choice,'Missing Character Lab model '+model);
   const source={kind,width:1080,height:1920,file:file(kind==='video'?'motion.mp4':'still.png')};
@@ -19,9 +19,12 @@ function request(provider,model,kind){
   const prompt=compose({
     sourceKind:kind,faceCount:4,roles:['face','face','face','body'],
     outfit:{mode:'image',name:'Uniform',text:'Plain navy miniskirt.',count:1},
+    accessories,
     scene:{mode:'image',count:2}
   });
-  const draft=prepare(choice,{source,images:cards.map(file),prompt});
+  const images=cards.slice();
+  images.splice(5,0,...accessories.flatMap(a=>a.files));
+  const draft=prepare(choice,{source,images:images.map(file),prompt});
   // Sunburst receives local files. Stand in for APIPod uploads with inert URLs.
   const refs=provider===openai?draft.refs:draft.refs.map(({file,...ref})=>({...ref,url:link(file.name)}));
   return buildRequest(provider,choice.spec,{...draft.settings,prompt:draft.prompt,refs});
@@ -44,4 +47,27 @@ test('APIPod Wan keeps the source video separate and binds the outfit to @Image5
   assert.deepEqual(body.video_urls,[link('motion.mp4')]);
   assert.deepEqual(body.image_urls,cards.map(link));
   checkOutfit(body.prompt,'@Image5');
+});
+
+test('the provider receives each extra item as an attachment in order, with the base and scene intact',()=>{
+  const extras=[
+    {mode:'image',placement:'under',count:1,files:['thermal.png']},
+    {mode:'image',placement:'accessory',count:2,files:['bag-front.png','bag-back.png']}
+  ];
+  const expected=[...cards.slice(0,5),'thermal.png','bag-front.png','bag-back.png',...cards.slice(5)];
+  const video=request(apipod,'wan3.0-prime-pro-spicy-r2v','video',extras);
+  assert.deepEqual(video.image_urls,expected.map(link));
+  assert.deepEqual(video.video_urls,[link('motion.mp4')]);
+  checkOutfit(video.prompt,'@Image5');
+  assert.match(video.prompt,/@Image6 underneath the base outfit/);
+  assert.match(video.prompt,/accessory from @Image7, @Image8/);
+  assert.match(video.prompt,/setting from @Image9, @Image10/);
+  const {params,images}=request(openai,'gpt-image-2.6-sunburst','image',extras);
+  assert.deepEqual(images.map(f=>f.name),['still.png',...expected]);
+  checkOutfit(params.prompt,'Image 6');
+  assert.match(params.prompt,/Image 7 underneath the base outfit/);
+  assert.match(params.prompt,/accessory from Image 8, Image 9/);
+  assert.match(params.prompt,/setting from Image 10, Image 11/);
+  assert.throws(()=>request(apipod,'wan3.0-prime-pro-spicy-r2v','video',
+    [...extras,{mode:'image',count:1,files:['extra.png']}]),/accepts up to 10 images/);
 });

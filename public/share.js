@@ -207,11 +207,6 @@
      }
      card.append(beats)
    }
-   const more=document.createElement('details');more.className='clipVision';
-   more.open=!!(source.shared.visual||source.notes||StudioVision.result(source.file,'motion').attempted);
-   more.append(h('summary','Motion notes · Reference AI'),h('small','Sends six reduced frames as one image to your vision provider. Charges may apply.'));
-   const editor=h('div','');editor.className='vRow';editor.id='vSource';
-   more.append(editor);card.append(more)
  }
  function drawList(clips){
    const host=by('clipRecent');host.replaceChildren();
@@ -276,7 +271,7 @@
    const deadline=setTimeout(()=>ctrl.abort(),90000);
    try{
      const stageOnly=!!start||which?.action==='open'||localFallback;
-     const details={source:'file',id:crypto.randomUUID(),stageOnly,visual:!stageOnly&&by('clipAuto').checked};
+     const details={source:'file',id:crypto.randomUUID(),stageOnly};
      if(start){
        status('Preparing your video reference…');
        const job=await stage.ready(start,ctrl.signal,item=>{
@@ -323,7 +318,6 @@
          return
        }
        if(code==='restricted'||code==='unavailable'){
-         by('clipAuto').closest('label').hidden=true;
          fileOption(true)
        }
        if(code==='unrecognized')status('New shortcut. Check the link and tap Import.',true);
@@ -339,14 +333,12 @@
    fileOption(true);
    by('clipGuide').open=false;by('clipUrl').value=url;
    by('clipBatch').hidden=!lab.queued();
-   by('clipAuto').closest('label').hidden=true;
    by('clipUrl').blur();
    accept(null,null,start)
  }
  function showIssue(issue){
    fileOption(true);
    by('clipRepair').hidden=!phone;
-   by('clipAuto').closest('label').hidden=true;
    status(messages[issue],true)
  }
  function open({phoneGuide=false,url=null,start=null,issue,upload}={}){
@@ -354,7 +346,6 @@
    activeTicket='';
    by('clipRepair').hidden=true;
    by('clipFixText').hidden=true;
-   by('clipAuto').closest('label').hidden=!!(start||upload);
    fileOption(!!(start||upload));
    by('clipUrl').value=url||'';by('clipGuide').open=phoneGuide;
    by('clipBatch').hidden=!lab.queued();
@@ -414,7 +405,7 @@
    '<small>In Shortcuts, edit Send to Studio and paste this into “Describe a change”. Your Studio address stays the same.</small>'+
    '<textarea id="clipFixText" rows="5" readonly hidden aria-label="Shortcut prompt"></textarea></div>'+
    '<div class="clipFallback" id="clipFallback"><span id="clipFileHint">Public MP4 links up to 100 MB</span><button type="button" class="labLink" id="pickClip">Choose video file</button><input type="file" id="clipFile" accept=".mp4,.mov,video/mp4,video/quicktime" hidden></div>'+
-   '<label class="clipAuto"><input id="clipAuto" type="checkbox"><span>Analyze manual imports with Reference AI<small>Requires automatic Reference AI. Sends six frames per import. Charges may apply.</small></span></label>'+
+   '<small>Video framing follows the Codex setting in Reference AI. Importing never starts generation.</small>'+
    '<div class="clipTray"><h3>Recent shares</h3><div id="clipRecent"></div><small>Up to 5 shared videos stay on your PC for 24 hours. Open them here on either device.</small></div>'+
    '<details id="clipGuide"><summary>'+icon('smartphone')+'<span>Add to iPhone Share Sheet</span>'+icon('chevron-down')+'</summary>'+
    '<div class="clipSetup">'+(phone?
@@ -431,11 +422,6 @@
     (phone?'<a class="clipShortcut" href="shortcuts://create-shortcut">Create shortcut on iPhone ↗</a>':'')+
     '<p>Share a Reel or Pin and choose Send to Studio. If hidden, open View More and edit the actions to make it a favorite.</p></div></details></div>';
    document.body.append(dialog);
-   const preference='studio-share-vision-v1';
-   try{by('clipAuto').checked=localStorage.getItem(preference)==='yes'}catch{}
-   by('clipAuto').onchange=e=>{
-     try{localStorage.setItem(preference,e.target.checked?'yes':'no')}catch{}
-   };
    by('clipClose').onclick=()=>dialog.close();
    dialog.addEventListener('close',()=>{
      readCount++;stage.seen(activeTicket);activeTicket='';request?.abort();request=null;by('clipUrl').value='';by('clipFile').value='';route()
@@ -444,11 +430,10 @@
      e.preventDefault();const url=getLink(by('clipUrl').value);
      if(!url)return status(messages.link,true);
      by('clipUrl').value=url;
-     if(by('clipAuto').checked&&!by('clipAuto').closest('label').hidden)accept({action:'import',url});
-     else prepare(url)
+     prepare(url)
    };
    by('pickClip').onclick=()=>by('clipFile').click();
-   by('clipFile').onchange=e=>{const f=e.target.files[0];if(f)accept(null,f,null,by('clipAuto').closest('label').hidden);e.target.value=''};
+   by('clipFile').onchange=e=>{const f=e.target.files[0];if(f)accept(null,f,null,by('clipFallback').classList.contains('clipSave'));e.target.value=''};
    if(phone){
      by('clipPrefix').value=prefix;
      const copyPrompt=(id,fieldId,label,getText)=>by(id).onclick=async()=>{

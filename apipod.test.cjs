@@ -7,7 +7,7 @@ function example(m){
  refs:m.modes[0].roles.filter(t=>!/^happywan(-prime)?$/.test(m.id)||!['firstFrame','lastFrame'].includes(t.id)).map(t=>({url:'https://example.org/'+t.id,kind:t.kind,role:t.id,seconds:4}))}
 }
 test('Every APIPod entry has a distinct ID and a buildable request using form controls',()=>{
- assert.deepEqual(['video','image','text'].map(k=>pod.models.filter(m=>m.output===k).length),[160,44,35]);
+ assert.deepEqual(['video','image','text'].map(k=>pod.models.filter(m=>m.output===k).length),[161,44,35]);
  assert.equal(new Set(pod.models.map(m=>m.id)).size,catalog.length);
  for(const m of pod.models){
    const row=catalog.find(x=>x.id===m.id),b=pod.build(example(m));

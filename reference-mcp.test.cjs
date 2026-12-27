@@ -107,19 +107,30 @@ test('explicit library mode limits reads to the requested role, gallery record a
   fs.writeFileSync(file,bytes);
   fs.writeFileSync(path.join(directory,'library.json'),JSON.stringify({
     people:[],scene:[{id:'blue',name:'Blue',text:'private notes',files:[{hash,name:'test.png'}]}],
-    outfit:[],version:'test',missing:[]
+    outfit:[
+      {id:'base',name:'Base',text:'private notes',files:[{hash,name:'test.png'}]},
+      {id:'accessory_1',name:'Ring',text:'private notes',files:[{hash,name:'test.png'}]}
+    ],version:'test',missing:[]
   }));
   const {messages,calls,send}=session({library:savedLibrary(base)});
   await send(hello());
   await send(request(2,'tools/call',{name:'list_references'}));
-  assert.deepEqual(JSON.parse(messages.at(-1).result.content[0].text),[{role:'scene',id:'blue',name:'Blue',count:1}]);
+  assert.deepEqual(JSON.parse(messages.at(-1).result.content[0].text),[
+    {role:'scene',id:'blue',name:'Blue',count:1},
+    {role:'outfit',id:'base',name:'Base',count:1},
+    {role:'accessory',id:'accessory_1',name:'Ring',count:1}
+  ]);
   const input={role:'scene',libraryId:'blue'};
   await send(analyze(3,input));
   assert.equal(calls[0].image,image);
-  for(const arg of [{...input,index:0},{...input,role:'people'},{...input,libraryId:'../invalid'},{...input,image}]){
+  await send(analyze(6,{role:'accessory',libraryId:'accessory_1'}));
+  assert.equal(calls[1].image,image);
+  assert.equal(calls[1].role,'accessory');
+  for(const arg of [{...input,index:0},{...input,role:'people'},{...input,libraryId:'../invalid'},{...input,image},
+    {role:'outfit',libraryId:'accessory_1'},{role:'accessory',libraryId:'base'}]){
     await send(analyze(4,arg));assert.equal(messages.at(-1).result.isError,true)
   }
   fs.writeFileSync(file,'file changed');
   await send(analyze(5,input));assert.equal(messages.at(-1).result.isError,true);
-  assert.equal(calls.length,1)
+  assert.equal(calls.length,2)
 });

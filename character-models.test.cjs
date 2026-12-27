@@ -39,6 +39,24 @@ test('local-file choices exclude missing required roles, URL-only services and i
  assert.deepEqual(list([{...wan.provider,models:[{...wan.spec,modes:blocked}]}]),[]);
 });
 
+test('APIPod Wan Prime Pro Spicy R2V is searchable and sends the selected reference files with native labels',()=>{
+ const {matchesSearch}=require('./public/catalog.js');
+ const entry=video.find(x=>x.id==='apipod/wan3.0-prime-pro-spicy-r2v/reference_to_video');
+ assert.ok(entry&&entry.spicy);
+ for(const q of ['Wan Prime Pro Spicy reference video','Prime Pro R2V','wan3.0-prime-pro-spicy-r2v','vídeo referência Prime Pro']){
+   assert.equal(matchesSearch(entry.spec,q,entry.label),true,q);
+   assert.equal(matchesSearch(wan.spec,q,wan.label),false,q)
+ }
+ assert.deepEqual(entry.spec.resolutions,['1080P','2K','4K']);
+ assert.equal(entry.imageRole.max,10);assert.equal(entry.videoRole.max,5);
+ const body=build(entry,render(entry));
+ assert.equal(body.model,'wan3.0-prime-pro-spicy-r2v');
+ assert.equal(body.prompt,prompt);
+ assert.equal(body.enable_safety_checker,true);
+ assert.deepEqual(body.video_urls,['https://fixture.invalid/source.mp4']);
+ assert.deepEqual(body.image_urls,images.map(f=>'https://fixture.invalid/'+f.name));
+});
+
 test('request builders honor explicit prompt and reference controls on supporting routes only',()=>{
  const byId=id=>video.find(c=>c.spec.id===id);
  const request=id=>build(byId(id),render(byId(id)));
@@ -114,15 +132,57 @@ test('reject mismatches and stale model settings before opening any draft',()=>{
  assert.throws(()=>render(entry),/no longer available/);
 });
 
-test('every bundled option can create a draft and resolve reference tags offline',()=>{
+test('every bundled Character Lab route sends the resolved prompt and the corresponding ordered files',()=>{
  for(const entry of [...video,...photo]){
-   const data=entry.videoRole?{source,prompt:'@Video1 and @Image1'}:{source:still,prompt:'@Image1 and @Image2'};
-   const draft=prepare(entry,{...data,images:images.slice(0,1)});
+   const clip=!!entry.videoRole;
+   // Mention the second picture first, then repeat it. Neither case may
+   // change the attachment order or duplicate an uploaded file.
+   const prompt=clip?'@Image2 follows @Video1. Use @Image1 and @Image2.':'Use @Image2 in @Image1. Preserve @Image2.';
+   const cards=images.slice(0,clip?2:1);
+   const draft=prepare(entry,{source:clip?source:still,images:cards,prompt});
    assert.equal(draft.settings.outputs,1,entry.id);
    assert.equal(draft.settings.mode,entry.mode.id,entry.id);
-   assert.equal(draft.refs.length,2,entry.id);
+   assert.equal(draft.refs.length,clip?3:2,entry.id);
    const result=resolvePrompt(entry.provider.id,entry.spec,{...draft,mode:entry.mode.id});
    assert.ok(result.prompt.length<=result.max,entry.id);
-   if(['apipod','gengen'].includes(entry.provider.id))assert.ok(build(entry,draft),entry.id);
+   const url=f=>'https://fixture.invalid/'+f.name;
+   const refs=draft.refs.map(({file,...ref})=>({...ref,url:url(file)}));
+   const request=buildRequest(entry.provider,entry.spec,{...draft.settings,prompt:draft.prompt,refs});
+   const body=request.body??request;
+   assert.equal(body.prompt??body.positivePrompt??body.params?.prompt,result.prompt,entry.id);
+   const expected=(clip?cards:[still.file,...cards]).map(url);
+   const attached=body.image_urls??body.assets?.referenceImages??body.contextImages??body.images;
+   assert.deepEqual(attached,expected,entry.id);
+   if(entry.videoRole?.id==='sourceVideo')assert.equal(body.assets.sourceVideo,url(source.file),entry.id);
+   else if(clip)assert.deepEqual(body.video_urls??body.assets?.referenceVideos,[url(source.file)],entry.id);
+   assert.throws(()=>buildRequest(entry.provider,entry.spec,{...draft.settings,prompt:draft.prompt,refs:refs.slice(0,-1)}),/missing reference/i,entry.id);
  }
+});
+
+test('the default Character Lab transport attaches the exact bytes for each source, character, outfit and scene tag',async t=>{
+ const {provider,spec}=wan;
+ const uploads=new Map(),posts=[],key='sk-offline-only';
+ t.mock.method(global,'fetch',async(url,{body})=>{
+   if(url.endsWith('/uploads')){
+     const file=body.get('file'),link='https://fixture.invalid/'+uploads.size;
+     uploads.set(link,{type:file.type,bytes:await file.text()});
+     return Response.json({data:{url:link}});
+   }
+   posts.push(JSON.parse(body));
+   return Response.json({data:{task_id:'offline',status:'pending'}});
+ });
+ const cards=['face','body','wardrobe','room'].map(bytes=>new File([bytes],'card.png'));
+ const draft=render(wan,{images:cards});
+ const refs=[];
+ for(const {file,mime,name,kind,role,seconds} of draft.refs){
+   const url=await provider.upload(key,Buffer.from(await file.arrayBuffer()),name,mime);
+   refs.push({url,role,kind,seconds});
+ }
+ const request=buildRequest(provider,spec,{...draft.settings,prompt:draft.prompt,refs});
+ await provider.generate(spec.id,request,key);
+ assert.equal(posts.length,1);
+ assert.equal(posts[0].prompt,prompt);
+ assert.deepEqual(posts[0].video_urls.map(link=>uploads.get(link)),[{type:'video/mp4',bytes:'Local fixture'}]);
+ assert.deepEqual(posts[0].image_urls.map(link=>uploads.get(link)),
+   ['face','body','wardrobe','room'].map(bytes=>({type:'image/png',bytes})));
 });

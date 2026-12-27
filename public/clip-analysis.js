@@ -159,29 +159,76 @@
    if(signal?.aborted||!frames.length||frames.at(-1).time<metadata.duration*.9)return metadata;
    return summarize(frames,metadata)
  }
- // A separate, explicit Reference AI opt-in permits one six-frame preview.
- // The local timing pass works without this preview or any vision request.
- async function sheet(file){
-   const video=document.createElement('video'),canvas=document.createElement('canvas');
-   const url=URL.createObjectURL(file),until=performance.now()+8500;
+ // A small probe catches black decoder frames and white/black fades without
+ // rejecting dark, textured shots. Never crop or stretch the actual tiles.
+ function blank(probe,canvas,x,y,width,height){
+   probe.drawImage(canvas,x,y,width,height,0,0,24,24);
+   const pixels=probe.getImageData(0,0,24,24).data;
+   let dark=true,light=true;
+   for(let i=0;i<pixels.length;i+=4){
+     if(Math.max(pixels[i],pixels[i+1],pixels[i+2])>12)dark=false;
+     if(Math.min(pixels[i],pixels[i+1],pixels[i+2])<243)light=false;
+     if(!dark&&!light)return false
+   }
+   return true
+ }
+ async function contactSheet(file,positions,columns,maxSide,signal){
+   let video,canvas,probe,url;
+   const until=performance.now()+8500;
    try{
+     if(signal?.aborted||!(file instanceof Blob)||!file.size||file.size>200*1024**2)throw Error();
+     video=document.createElement('video');
      video.muted=true;video.playsInline=true;video.preload='auto';
-     await waitFor(video,'loadedmetadata',()=>{video.src=url},null,until);
+     url=URL.createObjectURL(file);
+     await waitFor(video,'loadedmetadata',()=>{video.src=url},signal,until);
      const {videoWidth:w,videoHeight:h,duration:d}=video;
      if(!Number.isFinite(d)||d<=0||!w||!h||w*h>16777216)throw Error();
-     const scale=Math.min(1,384/Math.max(w,h));
+     const scale=Math.min(1,maxSide/Math.max(w,h));
      const width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale));
-     canvas.width=width*3;canvas.height=height*2;
+     canvas=document.createElement('canvas');
+     canvas.width=width*columns;canvas.height=height*2;
      const ctx=canvas.getContext('2d');
-     for(let i=0;i<6;i++){
-       await waitFor(video,'seeked',()=>{video.currentTime=d*(i+.5)/6},null,until);
-       if(video.readyState<2)throw Error();
-       ctx.drawImage(video,i%3*width,Math.floor(i/3)*height,width,height)
+     if(positions[0].length>1){
+       probe=document.createElement('canvas');probe.width=probe.height=24
      }
-     return canvas.toDataURL('image/jpeg',.86)
-   }catch{throw Error('Could not sample the video. Try an MP4 with H.264 video.')}
-   finally{video.pause();video.removeAttribute('src');video.load();URL.revokeObjectURL(url);canvas.width=canvas.height=0}
+     const check=probe?.getContext('2d',{willReadFrequently:true});
+     let visible=0;
+     for(const [i,times] of positions.entries()){
+       const x=i%columns*width,y=Math.floor(i/columns)*height;
+       for(const fraction of times){
+         const time=d*fraction;
+         if(video.readyState<2||Math.abs(video.currentTime-time)>.0001)
+           await waitFor(video,'seeked',()=>{video.currentTime=time},signal,until);
+         // Mobile decoders can report seek completion before frame data.
+         if(video.readyState<2)await waitFor(video,'loadeddata',()=>{},signal,until);
+         if(signal?.aborted||video.readyState<2)throw Error();
+         ctx.drawImage(video,x,y,width,height);
+         if(!check||!blank(check,canvas,x,y,width,height)){visible++;break}
+       }
+     }
+     if(!visible)throw Error();
+     const image=canvas.toDataURL('image/jpeg',.86);
+     if(!image.startsWith('data:image/jpeg;base64,'))throw Error();
+     return image
+   }catch{
+     if(signal?.aborted)throw signal.reason;
+     throw Error('Could not sample the video. Try an MP4 with H.264 video.')
+   }finally{
+     if(video){try{video.pause();video.removeAttribute('src');video.load()}catch{}}
+     if(url)URL.revokeObjectURL(url);
+     if(canvas)canvas.width=canvas.height=0;
+     if(probe)probe.width=probe.height=0
+   }
  }
- if(typeof window!=='undefined')window.ClipAnalysis={scan,sheet,poster};
- if(typeof module!=='undefined'&&module.exports)module.exports={scan,frame,summarize,empty,poster};
+ // Keep the six-frame layout for the older motion description prompt.
+ function sheet(file){
+   return contactSheet(file,Array.from({length:6},(_,i)=>[(i+.5)/6]),3,384)
+ }
+ // Four chronological tiles, left to right across each row. Try at most
+ // one nearby frame in the same quarter if a transition obscures a sample.
+ function shotSheet(file,{signal}={}){
+   return contactSheet(file,[[.04,.14],[1/3,.41],[2/3,.59],[.96,.86]],2,512,signal)
+ }
+ if(typeof window!=='undefined')window.ClipAnalysis={scan,sheet,shotSheet,poster};
+ if(typeof module!=='undefined'&&module.exports)module.exports={scan,frame,summarize,empty,poster,sheet,shotSheet};
 })();

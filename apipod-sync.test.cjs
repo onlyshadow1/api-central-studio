@@ -34,6 +34,23 @@ test('APIPod discovers new model schemas without credentials or submissions and 
  assert.equal(pod.models[0].id,'wan3.0-spicy-r2v');
  await sync.discover();assert.equal(requests.length,3);
 });
+test('one broken listing cannot hide a new reference model, and failed updates keep the known schema',async t=>{
+ const newRow=id=>({...sample,id,url:'https://www.apipod.ai/models/test/'+id});
+ const broken=newRow('invalid-video'),valid=newRow('working-video-r2v'),changed={...sample,price:'changed'};
+ const listing=index(changed).replace('Video (1 model)','Video (3 models)').replace(row(changed),[changed,broken,valid].map(row).join('\n'));
+ const invalid={...broken,schema:{...broken.schema,properties:{...broken.schema.properties,badField:{type:'unknown'}}}};
+ t.mock.method(global,'fetch',async url=>{
+   if(url===changed.url)return new Response('missing',{status:404});
+   return new Response(url===valid.url?page(valid):url===broken.url?page(invalid):listing)
+ });
+ const rows=await sync.discover();
+ assert.equal(rows.skipped,2);
+ assert.deepEqual(rows.map(m=>m.id),[sample.id,valid.id,image.id]);
+ assert.equal(rows[0],sample);
+ sync.install(rows);
+ assert.equal(pod.mediaRow(broken.id),undefined);
+ assert.equal(pod.mediaRow(valid.id).endpoint,'/v1/videos/generations')
+});
 test('Synced empty enums allow switches in APIPod estimates and generation while real choices stay enforced',async t=>{
  const model=structuredClone(pod.mediaRow('wan3.0-spicy-r2v'));
  model.id='wan3.0-test-r2v';model.url='https://www.apipod.ai/models/test/'+model.id;

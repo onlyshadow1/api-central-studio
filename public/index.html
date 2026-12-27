@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>API Central Studio · Character Lab</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="/mark.svg"><script defer src="/icons.js"></script><script defer src="/models.js"></script><script defer src="/mentions.js"></script><script defer src="/draft-store.js"></script><script defer src="/reference-order.js"></script><script defer src="/reference-labels.js"></script><script defer src="/reference-paste.js"></script><script defer src="/model-preferences.js"></script><script defer src="/history-store.js"></script><script defer src="/draft.js"></script><script defer src="/sogni.js"></script><script defer src="/catalog.js"></script><script defer src="/sunburst.js"></script><script defer src="/camera-flow.js"></script><link rel="stylesheet" href="/provider-setup.css"><script defer src="/provider-setup.js"></script><script defer src="/studio.js"></script><link rel="stylesheet" href="/character-lab.css">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>API Central Studio · Character Lab</title><link rel="stylesheet" href="/style.css"><link rel="icon" href="/mark.svg"><script defer src="/icons.js"></script><script defer src="/models.js"></script><script defer src="/mentions.js"></script><script defer src="/draft-store.js"></script><script defer src="/reference-order.js"></script><script defer src="/reference-labels.js"></script><script defer src="/reference-paste.js"></script><script defer src="/model-preferences.js"></script><script defer src="/history-store.js"></script><script defer src="/draft.js"></script><script defer src="/sogni.js"></script><script defer src="/catalog.js"></script><script defer src="/sunburst.js"></script><script defer src="/camera-flow.js"></script><link rel="stylesheet" href="/provider-setup.css"><script defer src="/provider-setup.js"></script><script defer src="/reference-display.js"></script><script defer src="/studio.js"></script><link rel="stylesheet" href="/character-lab.css">
 <link rel="stylesheet" href="/language.css">
 <link rel="stylesheet" href="/studio-theme.css">
 <link rel="stylesheet" href="/alerts.css">
@@ -24,7 +24,13 @@
 <link rel="stylesheet" href="/vision.css">
 <script defer src="/vision.js"></script>
 <link rel="stylesheet" href="/share.css">
+<link rel="stylesheet" href="/references.css">
 <script defer src="/clip-analysis.js"></script>
+<link rel="stylesheet" href="/camera-pad.css">
+<script defer src="/camera-pad.js"></script>
+<script defer src="/studio-shots.js"></script>
+<link rel="stylesheet" href="/playground-shot.css">
+<script defer src="/playground-shot.js"></script>
 <script defer src="/clip-stage.js"></script>
 <script defer src="/i18n-share.js"></script>
 <script defer src="/share.js"></script>
@@ -71,7 +77,7 @@
 <div class="line"><h2>References</h2><div class="grow"></div>
 <button type="button" id="pasteRef" hidden title="Paste images or a direct HTTPS image link" aria-keyshortcuts="Control+v Meta+v"><i data-i="image-plus"></i>Paste <kbd>Ctrl+V</kbd></button>
 <button type="button" id="urlBtn"><i data-i="link-2"></i>Add URL</button></div>
-<p id="sogniHint" hidden></p><div id="hostedRefs" hidden></div><div id="thumbs"></div><div id="repairTags" hidden></div>
+<p id="sogniHint" hidden></p><div id="hostedRefs" hidden></div><div id="thumbs"></div><small id="tagTip" hidden>Tap a thumbnail to preview it or its tag to insert it into the prompt.</small><div id="repairTags" hidden></div>
 <div id="dragRule" hidden><label class="switch"><input type="checkbox" id="followFiles" checked>Tags follow files</label><small id="dragHint"></small></div>
 <div id="drops"></div><input type="file" id="file" hidden multiple>
 </div>
